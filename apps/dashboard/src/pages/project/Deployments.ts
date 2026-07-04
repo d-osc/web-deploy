@@ -192,9 +192,21 @@ function deploymentCard(
         )
       : null,
     d.imageTag ? div({ className: 'deployment-card__image' }, d.imageTag) : null,
-    d.url && d.status === 'ready'
+    d.url
       ? a(
-          { className: 'deployment-card__url', href: d.url, target: '_blank' },
+          {
+            className: 'deployment-card__url',
+            href: d.url,
+            target: '_blank',
+            // Show a hint when the pod isn't ready yet — the URL
+            // resolves to the ingress but the app behind it may 503
+            // until status flips to 'ready'.
+            title:
+              d.status === 'ready'
+                ? 'Open deployment'
+                : 'URL is live but pod may still be starting — status: ' +
+                  d.status,
+          },
           d.url
         )
       : null,

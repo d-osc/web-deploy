@@ -23,7 +23,9 @@ import { deleteJob, deleteCertificate } from '@web-deploy/k8s-client';
 import { certNameFor } from '../domain-pipeline.ts';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
 import { config } from '../config.ts';
-import { saveZip, deleteZip } from '../uploads/storage.ts';
+import { saveZip, deleteZip, readZip } from '../uploads/storage.ts';
+import { findStripPrefix, extractPackageJsonScripts } from '../uploads/zip-scan.ts';
+import { inspectGitRepo, friendlyGitError } from '../uploads/git-scan.ts';
 
 function badRequest(ctx: ServerRouteContext, message: string): void {
   const body: ApiError = { error: 'bad_request', message };
@@ -35,8 +37,202 @@ function notFound(ctx: ServerRouteContext, message: string): void {
   ctx.res.json(err, 404);
 }
 
+/**
+ * Backfill detectedScripts for zip projects created before the scripts-editor
+ * feature shipped. Reads the stored zip from disk, extracts package.json
+ * scripts, sets sensible defaults for startScript/buildScript, and persists
+ * the updated record. Returns the patched project (or the input unchanged
+ * when no backfill was needed or the zip file is missing/corrupt).
+ *
+ * Safe to call repeatedly — once detectedScripts is populated, subsequent
+ * calls are no-ops. Errors are swallowed (logged) so a corrupt zip never
+ * breaks GET /api/projects/:id; the dashboard will show "no scripts
+ * detected" instead.
+ */
+async function backfillScriptsIfMissing(project: Project): Promise<Project> {
+  if (project.sourceKind !== 'zip') return project;
+  if (project.detectedScripts) return project;
+  try {
+    const bytes = await readZip(project.id);
+    const stripPrefix = project.zipStripPrefix ?? findStripPrefix(bytes);
+    const detected = extractPackageJsonScripts(bytes, stripPrefix) ?? {};
+    const startScriptDefault = detected.start
+      ? 'start'
+      : Object.keys(detected).sort()[0] ?? 'start';
+    const backfilled: Project = {
+      ...project,
+      detectedScripts: detected,
+      startScript: project.startScript ?? startScriptDefault,
+      buildScript: project.buildScript ?? (detected.build ? 'build' : undefined),
+    };
+    // Persist so we never re-read the zip for this project again. Race-free
+    // against concurrent PATCHes because listProjects/saveProjects is the
+    // single serialized path for project mutations.
+    const all = await listProjects();
+    const next = all.map((p) => (p.id === project.id ? backfilled : p));
+    await saveProjects(next);
+    console.log(
+      `[projects] backfilled detectedScripts for legacy zip project ${project.id}: ${Object.keys(detected).length} scripts`
+    );
+    return backfilled;
+  } catch (err) {
+    console.error(`[projects] backfill failed for ${project.id}:`, err);
+    return project;
+  }
+}
+
 const ALLOWED_FRAMEWORKS = ['static', 'next', 'vite', 'elit'];
 const ALLOWED_ENGINES: Engine[] = ['node', 'deno', 'bun'];
+
+/**
+ * npm script-name rules: letters/digits/underscore/dash/colon, must start with
+ * a letter or underscore. Same rule npm enforces when running `npm run <name>`.
+ * Hoisted to module level so the create + PATCH /scripts + upload-zip paths
+ * all share one definition.
+ */
+const SCRIPT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_:-]*$/;
+
+/**
+ * Validate the four script-related fields on a request body. All fields are
+ * OPTIONAL from this helper's perspective — callers that require some subset
+ * (e.g. PATCH /scripts requires customScripts + startScript) enforce that
+ * themselves after calling.
+ *
+ * Rules:
+ *   - customScripts (if present): object → each key matches SCRIPT_NAME_RE,
+ *     each value is a non-empty string ≤1024 chars
+ *   - startScript (if present): non-empty string, and if customScripts is
+ *     also provided, must be a key in it
+ *   - buildScript/installScript (if present): '' means "skip"; any other
+ *     string must be a key in customScripts (when customScripts is provided)
+ *
+ * Returns `{ ok: true, value: {...} }` with only the fields that were present
+ * (so callers can spread conditionally). On failure, `{ ok: false, message }`
+ * with a user-facing message.
+ */
+type ScriptsValidationResult =
+  | {
+      ok: true;
+      value: {
+        customScripts?: Record<string, string>;
+        installScript?: string;
+        buildScript?: string;
+        startScript?: string;
+      };
+    }
+  | { ok: false; message: string };
+
+function validateScriptsFields(body: {
+  customScripts?: unknown;
+  installScript?: unknown;
+  buildScript?: unknown;
+  startScript?: unknown;
+} | undefined): ScriptsValidationResult {
+  if (!body) return { ok: true, value: {} };
+
+  // customScripts — if present, must be an object with valid keys/values.
+  let customScripts: Record<string, string> | undefined;
+  if (body.customScripts !== undefined) {
+    if (
+      typeof body.customScripts !== 'object' ||
+      body.customScripts === null ||
+      Array.isArray(body.customScripts)
+    ) {
+      return { ok: false, message: 'customScripts must be an object' };
+    }
+    customScripts = {};
+    for (const [k, v] of Object.entries(
+      body.customScripts as Record<string, unknown>
+    )) {
+      if (!SCRIPT_NAME_RE.test(k)) {
+        return {
+          ok: false,
+          message: `invalid script name "${k}" (must match ${SCRIPT_NAME_RE})`,
+        };
+      }
+      if (typeof v !== 'string' || v.length === 0) {
+        return {
+          ok: false,
+          message: `script "${k}" value must be a non-empty string`,
+        };
+      }
+      if (v.length > 1024) {
+        return {
+          ok: false,
+          message: `script "${k}" value too long (max 1024 chars)`,
+        };
+      }
+      customScripts[k] = v;
+    }
+  }
+
+  // startScript — if present, non-empty string; if customScripts is provided,
+  // must be a key in it.
+  let startScript: string | undefined;
+  if (body.startScript !== undefined) {
+    if (typeof body.startScript !== 'string' || !body.startScript) {
+      return { ok: false, message: 'startScript must be a non-empty string' };
+    }
+    if (
+      customScripts !== undefined &&
+      !Object.prototype.hasOwnProperty.call(customScripts, body.startScript)
+    ) {
+      return {
+        ok: false,
+        message: `startScript "${body.startScript}" must be one of the script names: ${customScripts !== undefined ? Object.keys(customScripts).join(', ') : ''}`,
+      };
+    }
+    startScript = body.startScript;
+  }
+
+  // buildScript — '' = skip build, otherwise must be a key in customScripts
+  // (when customScripts is provided).
+  let buildScript: string | undefined;
+  if (body.buildScript !== undefined) {
+    if (body.buildScript === '') {
+      buildScript = '';
+    } else if (typeof body.buildScript === 'string') {
+      if (
+        customScripts !== undefined &&
+        !Object.prototype.hasOwnProperty.call(customScripts, body.buildScript)
+      ) {
+        return {
+          ok: false,
+          message: `buildScript "${body.buildScript}" must be a key in customScripts or empty (to skip build)`,
+        };
+      }
+      buildScript = body.buildScript;
+    } else {
+      return { ok: false, message: 'buildScript must be a string' };
+    }
+  }
+
+  // installScript — same shape as buildScript. '' = no extra install step.
+  let installScript: string | undefined;
+  if (body.installScript !== undefined) {
+    if (body.installScript === '') {
+      installScript = '';
+    } else if (typeof body.installScript === 'string') {
+      if (
+        customScripts !== undefined &&
+        !Object.prototype.hasOwnProperty.call(customScripts, body.installScript)
+      ) {
+        return {
+          ok: false,
+          message: `installScript "${body.installScript}" must be a key in customScripts or empty (default install only)`,
+        };
+      }
+      installScript = body.installScript;
+    } else {
+      return { ok: false, message: 'installScript must be a string' };
+    }
+  }
+
+  return {
+    ok: true,
+    value: { customScripts, startScript, buildScript, installScript },
+  };
+}
 
 /**
  * True if `raw` is a valid Engine string (case-insensitive). Used by both
@@ -104,7 +300,12 @@ export function registerProjectRoutes(api: ServerRouter): void {
     const user = requireAuth(ctx);
     if (!user) return;
     if (!requirePatScope(ctx, 'write')) return;
-    const body = ctx.body as Partial<Project> | undefined;
+    const body = ctx.body as Partial<Project> & {
+      customScripts?: unknown;
+      installScript?: unknown;
+      buildScript?: unknown;
+      startScript?: unknown;
+    } | undefined;
     if (!body?.name) {
       badRequest(ctx, 'name is required');
       return;
@@ -124,6 +325,19 @@ export function registerProjectRoutes(api: ServerRouter): void {
       body.engine && isValidEngine(body.engine)
         ? (body.engine as string).toLowerCase() as Engine
         : 'node';
+
+    // Optional scripts fields — sent by the "Git clone" tab when the user
+    // picks install/build/start scripts (and optionally edits the map)
+    // BEFORE clicking Create. Git-clone projects always send customScripts
+    // (Option A3 in the plan): the server has no detectedScripts to fall
+    // back on, so the full edited map IS the source of truth. Validation
+    // reuses the same helper as PATCH /scripts so rules stay in sync.
+    const scriptsFields = validateScriptsFields(body);
+    if (!scriptsFields.ok) {
+      badRequest(ctx, scriptsFields.message);
+      return;
+    }
+
     const projects = await listProjects();
     const project: Project = {
       id: crypto.randomUUID(),
@@ -134,6 +348,21 @@ export function registerProjectRoutes(api: ServerRouter): void {
       webhookSecret: generateWebhookSecret(),
       createdAt: new Date().toISOString(),
       ownerId: user.id,
+      // Only persist script fields when provided — keeps legacy callers'
+      // project records byte-identical (no new keys appear on the record
+      // if they didn't send anything).
+      ...(scriptsFields.value.customScripts !== undefined
+        ? { customScripts: scriptsFields.value.customScripts }
+        : {}),
+      ...(scriptsFields.value.installScript !== undefined
+        ? { installScript: scriptsFields.value.installScript }
+        : {}),
+      ...(scriptsFields.value.buildScript !== undefined
+        ? { buildScript: scriptsFields.value.buildScript }
+        : {}),
+      ...(scriptsFields.value.startScript !== undefined
+        ? { startScript: scriptsFields.value.startScript }
+        : {}),
     };
     projects.push(project);
     await saveProjects(projects);
@@ -146,7 +375,18 @@ export function registerProjectRoutes(api: ServerRouter): void {
       actorUsername: user.username,
       action: 'project.create',
       projectId: project.id,
-      metadata: { name: project.name, framework: project.framework },
+      metadata: {
+        name: project.name,
+        framework: project.framework,
+        ...(scriptsFields.value.customScripts !== undefined
+          ? {
+              scriptsCount: Object.keys(scriptsFields.value.customScripts).length,
+              startScript: scriptsFields.value.startScript ?? '(default)',
+              buildScript: scriptsFields.value.buildScript ?? '(skip)',
+              installScript: scriptsFields.value.installScript ?? '(default)',
+            }
+          : {}),
+      },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.create:', err));
     ctx.res.json(project, 201);
@@ -208,6 +448,91 @@ export function registerProjectRoutes(api: ServerRouter): void {
     const projects = await listProjects();
     const projectId = crypto.randomUUID();
     const now = new Date().toISOString();
+    const zipStripPrefix = findStripPrefix(bytes);
+    // Extract package.json scripts at upload so the dashboard's Scripts tab
+    // has something to show without re-parsing the zip on every page load.
+    // Returns null when package.json is missing or has no scripts — we just
+    // fall back to empty + defaults (startScript='start', buildScript omitted).
+    const detectedScripts = extractPackageJsonScripts(bytes, zipStripPrefix) ?? {};
+    const startScriptDefault = detectedScripts.start
+      ? 'start'
+      : Object.keys(detectedScripts).sort()[0] ?? 'start';
+
+    // The upload form supports a full scripts editor — when the user adds /
+    // edits / removes scripts before clicking Create, the modified map rides
+    // in as a base64-JSON header (raw-binary POST body can't carry JSON, and
+    // query params cap out around 8KB which a 5-script map with 1KB values
+    // would blow past). Header value limit is 16KB on most servers, plenty.
+    // Absent header = user didn't modify; we use detectedScripts verbatim.
+    let customScripts: Record<string, string> | undefined;
+    const headerB64 = ctx.req.headers['x-custom-scripts-b64'];
+    if (typeof headerB64 === 'string' && headerB64.length > 0) {
+      try {
+        const decoded = Buffer.from(headerB64, 'base64').toString('utf8');
+        const parsed = JSON.parse(decoded);
+        if (
+          typeof parsed !== 'object' ||
+          parsed === null ||
+          Array.isArray(parsed)
+        ) {
+          badRequest(ctx, 'X-Custom-Scripts-B64 must decode to a JSON object');
+          return;
+        }
+        const sanitized: Record<string, string> = {};
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!SCRIPT_NAME_RE.test(k)) {
+            badRequest(ctx, `invalid script name "${k}" in X-Custom-Scripts-B64`);
+            return;
+          }
+          if (typeof v !== 'string' || v.length === 0) {
+            badRequest(ctx, `script "${k}" value must be a non-empty string`);
+            return;
+          }
+          if (v.length > 1024) {
+            badRequest(ctx, `script "${k}" value too long (max 1024 chars)`);
+            return;
+          }
+          sanitized[k] = v;
+        }
+        customScripts = sanitized;
+      } catch (err) {
+        badRequest(ctx, `X-Custom-Scripts-B64 decode/parse failed: ${(err as Error).message}`);
+        return;
+      }
+    }
+
+    // The "source of truth" for picker validation is customScripts when set
+    // (user modified the map), otherwise detectedScripts (read-only flow).
+    const pickerSource = customScripts ?? detectedScripts;
+
+    // Optional inline picker from the upload form. When the user picks
+    // install/build/start scripts BEFORE clicking Create (the new flow on
+    // ProjectCreate), those selections arrive as query params and override
+    // the detection defaults. Validation: each name (when non-empty) must
+    // be a key in pickerSource — otherwise the user is pointing at a
+    // script that doesn't exist, which would silently never run.
+    const startParam = (url.searchParams.get('startScript') ?? '').trim();
+    const buildParam = (url.searchParams.get('buildScript') ?? '').trim();
+    const installParam = (url.searchParams.get('installScript') ?? '').trim();
+    const startScript =
+      startParam && Object.prototype.hasOwnProperty.call(pickerSource, startParam)
+        ? startParam
+        : startScriptDefault;
+    const buildScript =
+      buildParam === ''
+        ? detectedScripts.build
+          ? 'build'
+          : undefined
+        : Object.prototype.hasOwnProperty.call(pickerSource, buildParam)
+        ? buildParam
+        : undefined;
+    const installScript =
+      installParam === ''
+        ? undefined
+        : Object.prototype.hasOwnProperty.call(pickerSource, installParam)
+        ? installParam
+        : undefined;
+
     const project: Project = {
       id: projectId,
       name,
@@ -215,6 +540,12 @@ export function registerProjectRoutes(api: ServerRouter): void {
       engine,
       sourceKind: 'zip',
       zipUploadedAt: now,
+      zipStripPrefix,
+      detectedScripts,
+      customScripts,
+      startScript,
+      buildScript,
+      installScript,
       // gitSource is required by type; for zip projects we leave a stub so
       // existing code that reads .gitSource.provider etc. doesn't crash on
       // undefined access. The values are unused on the zip path.
@@ -250,6 +581,50 @@ export function registerProjectRoutes(api: ServerRouter): void {
     );
 
     ctx.res.json(project, 201);
+  });
+
+  // ─── Git clone inspection ─────────────────────────────────────────────
+  //
+  // Used by the "Git clone" tab on the New project page. The user pastes a
+  // git URL, clicks ตรวจสอบ, and we shallow-clone to read package.json +
+  // top-level layout. Same data shape as zip inspection so the dashboard
+  // reuses detectEngine() + scripts extraction verbatim.
+  //
+  // Public repos only — private URLs would need a credentials helper we
+  // don't ship yet. Errors carry a stable `.code` so the client can map
+  // INVALID_URL/CREDENTIALS_BLOCKED (400) vs CLONE_FAILED/TIMEOUT (422).
+  api.post('/api/projects/inspect-git', async (ctx: ServerRouteContext) => {
+    const user = requireAuth(ctx);
+    if (!user) return;
+    if (!requirePatScope(ctx, 'write')) return;
+
+    const body = ctx.body as { url?: unknown } | undefined;
+    const url = typeof body?.url === 'string' ? body.url.trim() : '';
+    if (!url) {
+      badRequest(ctx, 'url is required');
+      return;
+    }
+    try {
+      const result = await inspectGitRepo(url, { timeoutMs: 30_000 });
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'project.inspect-git',
+        projectId: 'unknown',
+        metadata: { url, defaultBranch: result.defaultBranch, hasPackageJson: result.packageJson !== null },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] project.inspect-git:', err));
+      ctx.res.json(result, 200);
+    } catch (err) {
+      const code = (err as Error & { code?: string }).code;
+      if (code === 'INVALID_URL' || code === 'CREDENTIALS_BLOCKED') {
+        badRequest(ctx, (err as Error).message);
+        return;
+      }
+      // CLONE_FAILED / TIMEOUT / unexpected — 422 with friendly mapping.
+      const message = friendlyGitError((err as Error).message);
+      ctx.res.json({ message, error: code ?? 'CLONE_FAILED' }, 422);
+    }
   });
 
   api.post('/api/projects/:id/reupload-zip', async (ctx: ServerRouteContext) => {
@@ -288,7 +663,35 @@ export function registerProjectRoutes(api: ServerRouter): void {
 
     const now = new Date().toISOString();
     await saveZip(id, bytes);
-    const updated: Project = { ...existing, zipUploadedAt: now };
+    const newStripPrefix = findStripPrefix(bytes);
+    const newDetectedScripts = extractPackageJsonScripts(bytes, newStripPrefix) ?? {};
+    // Preserve user's script selections IF the named scripts still exist in
+    // the new detection (or in their customScripts override). This is the
+    // common case: re-upload same project → scripts unchanged → keep picks.
+    // When the new package.json dropped the chosen script, fall back to
+    // detection defaults and let the UI re-sync from customScripts/detected.
+    const finalScripts = existing.customScripts ?? newDetectedScripts;
+    const startScriptStillValid =
+      existing.startScript && Object.prototype.hasOwnProperty.call(finalScripts, existing.startScript);
+    const buildScriptStillValid =
+      !existing.buildScript ||
+      Object.prototype.hasOwnProperty.call(finalScripts, existing.buildScript);
+    const updated: Project = {
+      ...existing,
+      zipUploadedAt: now,
+      zipStripPrefix: newStripPrefix,
+      detectedScripts: newDetectedScripts,
+      startScript: startScriptStillValid
+        ? existing.startScript
+        : newDetectedScripts.start
+          ? 'start'
+          : Object.keys(newDetectedScripts).sort()[0] ?? 'start',
+      buildScript: buildScriptStillValid
+        ? existing.buildScript
+        : newDetectedScripts.build
+          ? 'build'
+          : undefined,
+    };
     const nextProjects = projects.map((p) => (p.id === id ? updated : p));
     await saveProjects(nextProjects);
 
@@ -298,7 +701,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       action: 'project.update',
       projectId: id,
       metadata: {
-        fieldsChanged: ['zipUploadedAt'],
+        fieldsChanged: ['zipUploadedAt', 'zipStripPrefix', 'detectedScripts', 'startScript', 'buildScript'],
         zipBytes: bytes.length,
         sourceKind: 'zip',
       },
@@ -322,7 +725,10 @@ export function registerProjectRoutes(api: ServerRouter): void {
       notFound(ctx, `project ${id} not found`);
       return;
     }
-    ctx.res.json(project);
+    // Lazy backfill for zip projects created before the scripts-editor
+    // feature. Returns the project unchanged for non-zip projects.
+    const withScripts = await backfillScriptsIfMissing(project);
+    ctx.res.json(withScripts);
   });
 
   api.patch('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -396,6 +802,97 @@ export function registerProjectRoutes(api: ServerRouter): void {
         body!.branch && `branch=${body!.branch}`,
         body!.repo && `repo=${body!.repo}`,
       ].filter(Boolean).join(', ') || 'no-op'}`
+    );
+    ctx.res.json(updated);
+  });
+
+  // ─── Scripts override ─────────────────────────────────────────────────
+  //
+  // Dedicated PATCH for the four script-related fields on Project. Split
+  // from the main PATCH /api/projects/:id because the validation rules are
+  // totally different (script-name regexes, scripts-must-contain-startScript
+  // invariant) and we don't want to bloat validateUpdate. The body is the
+  // FULL final state of the three fields — idempotent replace semantics,
+  // matching how the dashboard's Scripts tab always sends the whole draft.
+
+  api.patch('/api/projects/:id/scripts', async (ctx: ServerRouteContext) => {
+    const id = ctx.params.id as string;
+    const user = await requireProjectAccess(ctx, id, 'collaborator');
+    if (!user) return;
+    if (!requirePatScope(ctx, 'write')) return;
+    const body = ctx.body as
+      | {
+          customScripts?: unknown;
+          buildScript?: unknown;
+          installScript?: unknown;
+          startScript?: unknown;
+        }
+      | undefined;
+    if (!body) {
+      badRequest(ctx, 'request body required');
+      return;
+    }
+    // PATCH /scripts requires customScripts + startScript (full replace
+    // semantics — see the comment above this route). validateScriptsFields
+    // treats every field as optional, so we enforce the "required" rules
+    // here after a successful parse. The helper still does the heavy
+    // lifting: NAME_RE check, value validation, key-existence invariants.
+    const parsed = validateScriptsFields(body);
+    if (!parsed.ok) {
+      badRequest(ctx, parsed.message);
+      return;
+    }
+    if (parsed.value.customScripts === undefined) {
+      badRequest(ctx, 'customScripts must be an object');
+      return;
+    }
+    if (parsed.value.startScript === undefined) {
+      badRequest(ctx, 'startScript is required');
+      return;
+    }
+    const sanitizedScripts = parsed.value.customScripts;
+    const startScript = parsed.value.startScript;
+    const buildScript = parsed.value.buildScript;
+    const installScript = parsed.value.installScript;
+
+    const projects = await listProjects();
+    const existing = projects.find((p) => p.id === id);
+    if (!existing) {
+      notFound(ctx, `project ${id} not found`);
+      return;
+    }
+    const updated: Project = {
+      ...existing,
+      customScripts: sanitizedScripts,
+      startScript,
+      buildScript,
+      installScript,
+    };
+    const nextProjects = projects.map((p) => (p.id === id ? updated : p));
+    await saveProjects(nextProjects);
+    const fieldsChanged: string[] = [];
+    if (JSON.stringify(existing.customScripts) !== JSON.stringify(sanitizedScripts)) {
+      fieldsChanged.push('customScripts');
+    }
+    if (existing.startScript !== startScript) fieldsChanged.push('startScript');
+    if (existing.buildScript !== buildScript) fieldsChanged.push('buildScript');
+    if (existing.installScript !== installScript) fieldsChanged.push('installScript');
+    void appendEvent({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      action: 'project.update',
+      projectId: id,
+      metadata: {
+        fieldsChanged,
+        scriptCount: Object.keys(sanitizedScripts).length,
+        startScript,
+        buildScript: buildScript ?? '(skip)',
+        installScript: installScript ?? '(default)',
+      },
+      ipAddress: clientIp(ctx.req),
+    }).catch((err) => console.error('[audit] project.scripts:', err));
+    console.log(
+      `[projects] scripts updated for ${id}: ${Object.keys(sanitizedScripts).length} scripts, start=${startScript}, build=${buildScript ?? '(skip)'}, install=${installScript ?? '(default)'}`
     );
     ctx.res.json(updated);
   });

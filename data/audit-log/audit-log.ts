@@ -2941,5 +2941,810 @@ export const events = [
       "certsDeleted": 0
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "c0b38080-aeb0-47a4-85b4-4a30a605352d",
+    "timestamp": "2026-07-04T07:21:28.771Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "6d484343-5441-460a-be1e-629444a1090c",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 498275
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a7fa35f6-3229-4eb6-96d9-eee0dbb55eca",
+    "timestamp": "2026-07-04T07:30:15.090Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "6d484343-5441-460a-be1e-629444a1090c",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5f01703b-7aab-417d-b666-6a291ac043b9",
+    "timestamp": "2026-07-04T07:30:22.881Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "f290766d-62cd-4f28-8ba6-bd17dbd666c2",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 498275
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3532e683-7f32-4fa2-9fc4-84969f86b7c6",
+    "timestamp": "2026-07-04T07:40:06.930Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "f290766d-62cd-4f28-8ba6-bd17dbd666c2",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8b16c3e9-383e-4581-a22f-39d20812de96",
+    "timestamp": "2026-07-04T07:40:13.318Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "4d57301b-2fb0-475e-b42e-6e8f94a446c3",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 498275
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "08b379f0-a739-499b-884a-2360c747dea7",
+    "timestamp": "2026-07-04T10:06:10.414Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "4d57301b-2fb0-475e-b42e-6e8f94a446c3",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "264aecf0-8bba-4b92-b03c-03b77c077635",
+    "timestamp": "2026-07-04T10:06:19.550Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "90e89383-c76c-4fb4-889c-b4870431961f",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "b2a60780-6fbd-4899-a047-2d97babfa292",
+    "timestamp": "2026-07-04T10:13:39.526Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "90e89383-c76c-4fb4-889c-b4870431961f",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a304a915-a523-4991-bd8a-c6f6ad9e61a0",
+    "timestamp": "2026-07-04T10:13:52.083Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "5998231a-ba84-4dbf-883c-fa22ae0a9cdb",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "54735a04-333c-4fe8-a2b3-c1f058976555",
+    "timestamp": "2026-07-04T10:28:27.566Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "850e49b9-40ff-4fb1-9a65-dee64a29b5c5",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9fdc352b-3bb7-40d2-a03b-f6385bb5c2a5",
+    "timestamp": "2026-07-04T10:29:02.945Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "metadata": {
+      "name": "scope-test",
+      "deploymentsRemoved": 4,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 4,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "1575c57a-8445-4303-b640-20cc0b760854",
+    "timestamp": "2026-07-04T10:29:10.875Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "ff220139-2b1c-4d55-881c-24e153f47068",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8ec61af8-9f5a-470b-bba6-5f7c2af48a3b",
+    "timestamp": "2026-07-04T10:33:32.480Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "ff220139-2b1c-4d55-881c-24e153f47068",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "4e4a9432-4fc0-4875-a377-d5b72e893e9d",
+    "timestamp": "2026-07-04T10:33:39.203Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "254f76dd-fe30-49cf-96b4-fbc6aebc8454",
+    "timestamp": "2026-07-04T10:41:26.277Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "f03ecaf7-c4be-47da-8259-8edc68ebb66e",
+    "metadata": {
+      "retriedFrom": "a5e50718-061a-4075-bc5c-b29192a4138e",
+      "kind": "main",
+      "sha": "zip-2026-07-04T10:33:39.197Z"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f88367ec-6d4c-430a-b032-f67b9dca4d62",
+    "timestamp": "2026-07-04T10:48:47.093Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "57150c5e-f182-46f1-9fb1-76ad04e21e33",
+    "metadata": {
+      "retriedFrom": "f03ecaf7-c4be-47da-8259-8edc68ebb66e",
+      "kind": "main",
+      "sha": "zip-2026-07-04T10:33:39.197Z"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "101c1200-7a1b-4fc5-a02d-f45e25147672",
+    "timestamp": "2026-07-04T10:50:09.144Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "b640e1d7-049c-4cac-a6e4-50112a8b84c8",
+    "metadata": {
+      "retriedFrom": "57150c5e-f182-46f1-9fb1-76ad04e21e33",
+      "kind": "main",
+      "sha": "zip"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "d0a0e758-f3d9-4d64-ae50-add1b7980a21",
+    "timestamp": "2026-07-04T10:55:09.268Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.cancel",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "b640e1d7-049c-4cac-a6e4-50112a8b84c8",
+    "metadata": {
+      "fromStatus": "deploying"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ff6f5f6e-6a64-41a5-a1b8-f308a6c66222",
+    "timestamp": "2026-07-04T10:55:17.362Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "9e0e5d88-dbf4-4b1c-84dd-b1d74326c22e",
+    "metadata": {
+      "retriedFrom": "b640e1d7-049c-4cac-a6e4-50112a8b84c8",
+      "kind": "main",
+      "sha": "zip"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "e445904b-6be4-4e33-8731-a007b6df923a",
+    "timestamp": "2026-07-04T10:57:25.259Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.cancel",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "9e0e5d88-dbf4-4b1c-84dd-b1d74326c22e",
+    "metadata": {
+      "fromStatus": "deploying"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9bc0dfa0-4acf-48c9-8bbf-ade35df68117",
+    "timestamp": "2026-07-04T10:57:32.349Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "targetResourceId": "1bfe38b4-ff19-4206-9809-00d8ca4104ac",
+    "metadata": {
+      "retriedFrom": "9e0e5d88-dbf4-4b1c-84dd-b1d74326c22e",
+      "kind": "main",
+      "sha": "zip"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f773c721-1817-4881-a42f-aa5a4eebeb48",
+    "timestamp": "2026-07-04T11:00:16.217Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "91ca0a96-5c4f-43bc-be1d-44e7b2730735",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 6,
+      "domainsRemoved": 0,
+      "k8sTornDown": 4,
+      "jobsDeleted": 6,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "91a61c66-014d-46ec-b0d5-ee1ed742b81c",
+    "timestamp": "2026-07-04T11:00:23.576Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "7f77a605-622e-461d-bffb-d350d9835c30",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "62ede713-6edb-4d6b-aa23-9103b3789ee4",
+    "timestamp": "2026-07-04T12:04:10.054Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5d394c8a-53ca-4359-aba7-77c0294cb249",
+    "timestamp": "2026-07-04T12:04:27.591Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "b9774370-2782-4190-9b5f-d532d4a1a2ce",
+    "timestamp": "2026-07-04T12:06:06.185Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "58cfcb23-e3d7-450f-98a0-ccb05dca80a6",
+    "timestamp": "2026-07-04T12:07:48.651Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8783e704-a16c-405a-b8ce-56f829e5857c",
+    "timestamp": "2026-07-04T12:09:13.924Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "851b5317-1fe5-4eb9-849b-892e5b4aed12",
+    "timestamp": "2026-07-04T12:13:13.174Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "7f77a605-622e-461d-bffb-d350d9835c30",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f5b4e182-29f2-487e-ac43-912aee6640ae",
+    "timestamp": "2026-07-04T12:13:22.728Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "31c49d6f-6a45-4b3f-ae11-b057f43984de",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "2df578bc-a68b-4e03-8884-7ca0d127c8bd",
+    "timestamp": "2026-07-04T15:24:18.152Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/d-osc/quotation-starter.git",
+      "defaultBranch": "main",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5fcfc787-76bb-49c2-9e1c-fad55f5c7776",
+    "timestamp": "2026-07-04T15:24:38.499Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "1b0d82d7-2ae3-4ee6-982d-4353d0b7cd53",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "scriptsCount": 20,
+      "startScript": "preview",
+      "buildScript": "build",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "7cffd869-fb44-438e-9bac-2a5df494a999",
+    "timestamp": "2026-07-04T15:24:43.065Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.update",
+    "projectId": "1b0d82d7-2ae3-4ee6-982d-4353d0b7cd53",
+    "metadata": {
+      "fieldsChanged": [],
+      "scriptCount": 20,
+      "startScript": "preview",
+      "buildScript": "build",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3c3f53c5-8e04-4a97-b6b5-f95d7ab16e53",
+    "timestamp": "2026-07-04T15:24:53.095Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "1b0d82d7-2ae3-4ee6-982d-4353d0b7cd53",
+    "targetResourceId": "23f6999b-0416-4b6d-82f4-cc52e89c2216",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3ee0836c-48c6-424f-aaed-319dec908232",
+    "timestamp": "2026-07-04T16:15:06.477Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "3345eef5-adc7-41ca-adf5-0eb59327e704",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "1be3c632-6ca5-4a9e-b919-dcb1c4a95ae9",
+    "timestamp": "2026-07-04T16:17:29.555Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "969f9d53-7e82-4931-b6c9-d7b3f10b084a",
+    "metadata": {
+      "name": "my-memo",
+      "framework": "auto"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "22892319-3eeb-42e9-a32f-c3f8ec397893",
+    "timestamp": "2026-07-04T16:30:27.615Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "849dbd2c-dc8a-44b5-b817-2dfbebb053c7",
+    "timestamp": "2026-07-04T16:30:31.821Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "162adbd4-1f7d-400d-84a0-e56369807e52",
+    "timestamp": "2026-07-04T16:30:41.207Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ff01fbb8-96f8-461b-9cd1-f0a0b78fcf71",
+    "timestamp": "2026-07-04T16:32:23.480Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "1a1fda6f-be41-4fe3-b619-d2084492f107",
+    "timestamp": "2026-07-04T16:32:35.015Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/vscode-copilot-chat.git",
+      "defaultBranch": "main",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "81a25afe-bd2d-4b97-8fde-29dc74012d60",
+    "timestamp": "2026-07-04T16:48:19.178Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "d7ef713d-4ea6-4878-92e8-331d345d37db",
+    "timestamp": "2026-07-04T16:48:37.242Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "10f869c7-0842-4b1a-ad4b-8695f7d30214",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto",
+      "scriptsCount": 3,
+      "startScript": "start",
+      "buildScript": "",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5d422892-f1f5-46a9-a2e3-1fbe1133ff16",
+    "timestamp": "2026-07-04T16:48:44.409Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "10f869c7-0842-4b1a-ad4b-8695f7d30214",
+    "targetResourceId": "65d2de59-324e-4d1b-992a-48dc4a618a5a",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ccdb323d-103e-4d2a-af8b-477b823c276d",
+    "timestamp": "2026-07-04T17:02:58.827Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "f47a3eee-d288-462f-b7fc-91562deef606",
+    "metadata": {
+      "name": "scope-test-2",
+      "deploymentsRemoved": 2,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 2,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "800a6723-411b-4b76-98bb-b054109d0cc0",
+    "timestamp": "2026-07-04T17:03:01.787Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
+    "metadata": {
+      "name": "scope-test-3",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ad0aebf3-aaed-46ae-942f-3f832697e316",
+    "timestamp": "2026-07-04T17:03:04.972Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "988a95ca-52ae-4a2f-a6a4-9efbcac9d163",
+    "metadata": {
+      "name": "ro-play",
+      "deploymentsRemoved": 2,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 2,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9ba3b997-fb49-4e9b-81b4-f9490eaf7c86",
+    "timestamp": "2026-07-04T17:03:07.635Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "5998231a-ba84-4dbf-883c-fa22ae0a9cdb",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "6b5dd14e-2f44-4cc1-92eb-29652056719f",
+    "timestamp": "2026-07-04T17:03:10.658Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "31c49d6f-6a45-4b3f-ae11-b057f43984de",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5ec6d083-f4ce-4400-9a64-040693439e6a",
+    "timestamp": "2026-07-04T17:03:13.161Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "1b0d82d7-2ae3-4ee6-982d-4353d0b7cd53",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "357cc565-3e00-46b1-846a-7accaf013ded",
+    "timestamp": "2026-07-04T17:03:15.741Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "3345eef5-adc7-41ca-adf5-0eb59327e704",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 0,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5698d200-f99a-4649-9f7b-cdd3f2ff6c00",
+    "timestamp": "2026-07-04T17:03:18.245Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "969f9d53-7e82-4931-b6c9-d7b3f10b084a",
+    "metadata": {
+      "name": "my-memo",
+      "deploymentsRemoved": 0,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9be57528-8fd3-49bb-9283-354f3f0c5c93",
+    "timestamp": "2026-07-04T17:03:21.309Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "10f869c7-0842-4b1a-ad4b-8695f7d30214",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];

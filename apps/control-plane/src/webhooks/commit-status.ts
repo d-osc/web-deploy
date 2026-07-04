@@ -35,6 +35,12 @@ export async function reportCommitStatus(input: ReportInput): Promise<void> {
     await reportGitLab(input);
     return;
   }
+  // 'custom' (raw git URL) has no upstream API to post status to — silently
+  // skip. Build/deploy status is still visible in the dashboard's deployment
+  // list, just not pushed back to a host that doesn't know about us.
+  if (input.provider === 'custom') {
+    return;
+  }
   throw new Error(`Unsupported provider: ${input.provider satisfies never}`);
 }
 

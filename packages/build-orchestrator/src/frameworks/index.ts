@@ -5,7 +5,29 @@ import { elitDockerfile } from './elit.ts';
 import { nextDockerfile } from './next.ts';
 import { autoDockerfile } from './auto.ts';
 
-type DockerfileFn = (engine?: Engine) => string;
+/**
+ * Options that only the `auto` framework Dockerfile consumes (custom
+ * scripts editor picks). Legacy framework Dockerfiles (static/vite/elit/next)
+ * have hard-coded build/start commands and ignore these.
+ */
+export interface DockerfileOptions {
+  /**
+   * Optional override for package.json's `scripts` field. When set, the
+   * Dockerfile patches package.json before running npm ci/build.
+   */
+  customScripts?: Record<string, string>;
+  /** Script name for the build step (default 'build'). Empty string = skip. */
+  buildScript?: string;
+  /**
+   * Script name run AFTER the default install. Empty/undefined = no extra
+   * install step (just the engine default: npm ci / bun install / none).
+   */
+  installScript?: string;
+  /** Script name for the runtime entrypoint (default 'start'). */
+  startScript?: string;
+}
+
+type DockerfileFn = (engine?: Engine, opts?: DockerfileOptions) => string;
 
 /**
  * Registry of named, hand-written Dockerfiles per framework. Projects created
@@ -33,8 +55,16 @@ const REGISTRY: Record<string, DockerfileFn> = {
  *
  * Empty/undefined framework resolves to `auto` (the universal engine path),
  * so callers don't need to special-case missing framework values.
+ *
+ * `opts` (customScripts/buildScript/startScript) is consumed only by the
+ * auto framework Dockerfile — legacy frameworks accept it for type-uniformity
+ * but ignore the values.
  */
-export function getDockerfile(framework: string | undefined | null, engine: Engine = 'node'): string | null {
+export function getDockerfile(
+  framework: string | undefined | null,
+  engine: Engine = 'node',
+  opts?: DockerfileOptions
+): string | null {
   // Empty/undefined → auto path. Use `auto` explicitly so the rest of the
   // code (which logs/audits framework name) sees a stable string.
   const key = !framework ? 'auto' : framework;
@@ -43,7 +73,7 @@ export function getDockerfile(framework: string | undefined | null, engine: Engi
   // The downside: a typo silently runs as a node app. Acceptable trade-off
   // given the framework field is going away from the UI anyway.
   const fn = REGISTRY[key] ?? autoDockerfile;
-  return fn(engine);
+  return fn(engine, opts);
 }
 
 export function supportedFrameworks(): string[] {

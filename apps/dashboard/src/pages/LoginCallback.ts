@@ -7,16 +7,29 @@ import { api, ApiError } from '../api/client.ts';
 
 /**
  * OAuth landing page. The server's /api/auth/oauth/:provider/callback redirects
- * here with `?token=<jwt>` in the hash (e.g. `/#/login/callback?token=...`).
- * The router parses the hash and passes the token via `params.token`.
+ * here with `?token=<jwt>` (history-mode URL).
+ *
+ * NOTE: we read the token/error from `window.location.search` directly rather
+ * than from `params` because Elit router's `getCurrentPath` in history mode
+ * drops the query string (returns only pathname). The merged `{...pathParams,
+ * ...queryParams}` it passes to components therefore never contains query
+ * values. Reading from the URL works in both SSR and client renders since
+ * window.location is available in the browser, and SSR falls through to the
+ * "Finishing sign-in…" branch harmlessly (no token → no-op).
  *
  * Flow: extract token → store → fetch /api/me to populate identity → redirect
  * to /projects. On any failure (missing token, /api/me 401) we clear the token
  * and bounce back to /login.
  */
-export function LoginCallbackPage(params: RouteParams) {
-  const token = (params.token as string | undefined) ?? '';
-  const errorCode = (params.error as string | undefined) ?? '';
+export function LoginCallbackPage(_params: RouteParams) {
+  // Read URL query params directly. On the server (SSR) window is undefined,
+  // so guard with typeof check — the page renders the loading state until
+  // the client hydrates and the real URL is available.
+  const search =
+    typeof window !== 'undefined' ? window.location.search : '';
+  const urlParams = new URLSearchParams(search);
+  const token = urlParams.get('token') ?? '';
+  const errorCode = urlParams.get('error') ?? '';
   const error = createState('');
 
   if (errorCode) {

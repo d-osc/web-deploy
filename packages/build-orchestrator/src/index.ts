@@ -29,6 +29,14 @@ export interface StartBuildInput {
   /** Required when sourceKind='zip'. HTTP URL the init container downloads. */
   zipUrl?: string;
   /**
+   * Path prefix the init script strips from the unzipped tree (zip source
+   * only). Empty/undefined = files are at the zip root. Non-empty
+   * ('myproject/') lifts the contents of /workspace/<prefix> up to
+   * /workspace so kaniko's build context has package.json at the root.
+   * Computed by findStripPrefix() in the control plane.
+   */
+  zipStripPrefix?: string;
+  /**
    * JS/TS runtime engine. The PRIMARY axis for new projects — every
    * framework='auto' build picks base image + install/build/start commands
    * from this. Legacy named frameworks (static/vite/elit) ignore it; next
@@ -45,6 +53,29 @@ export interface StartBuildInput {
    * them out of the final image's environment — runtime pods never see them.
    */
   buildEnvVars?: Record<string, string>;
+  /**
+   * Optional override for package.json's `scripts` field. When set, the
+   * Dockerfile patches package.json before running npm ci/build. Only the
+   * 'auto' framework consumes this; legacy frameworks (static/vite/elit/next)
+   * ignore it because their hand-written Dockerfiles don't run user scripts.
+   */
+  customScripts?: Record<string, string>;
+  /**
+   * Script name for the build step (default 'build'). Empty string = skip.
+   * Only used by the 'auto' framework Dockerfile.
+   */
+  buildScript?: string;
+  /**
+   * Script name run AFTER the default install (npm ci / bun install).
+   * Empty/undefined = no extra install step. Only used by the 'auto'
+   * framework Dockerfile.
+   */
+  installScript?: string;
+  /**
+   * Script name for the runtime entrypoint (default 'start'). Used by the
+   * 'auto' framework Dockerfile's CMD via the start-wrapper.
+   */
+  startScript?: string;
 }
 
 export interface StartBuildResult {
@@ -57,6 +88,10 @@ export function listSupportedFrameworks(): string[] {
 }
 
 function gitRepoUrl(provider: GitProvider, repo: string): string {
+  // 'custom' provider: repo is already a full git URL (https://... or git@...).
+  // Returned as-is so kaniko can clone directly. github/gitlab use the
+  // "owner/name" shorthand and need URL construction.
+  if (provider === 'custom') return repo;
   return provider === 'gitlab'
     ? `https://gitlab.com/${repo}.git`
     : `https://github.com/${repo}.git`;
@@ -83,7 +118,12 @@ function injectBuildArgs(dockerfile: string, vars: Record<string, string>): stri
 export async function startBuild(input: StartBuildInput): Promise<StartBuildResult> {
   const engine = input.engine ?? 'node';
   const sourceKind: ProjectSourceKind = input.sourceKind ?? 'git';
-  const baseDockerfile = getDockerfile(input.framework, engine);
+  const baseDockerfile = getDockerfile(input.framework, engine, {
+    customScripts: input.customScripts,
+    buildScript: input.buildScript,
+    installScript: input.installScript,
+    startScript: input.startScript,
+  });
   if (!baseDockerfile) {
     throw new Error(`Unsupported framework: ${input.framework}`);
   }
@@ -108,10 +148,13 @@ export async function startBuild(input: StartBuildInput): Promise<StartBuildResu
     gitBranch: input.gitSource?.branch,
     gitSha: input.gitSha,
     zipUrl: input.zipUrl,
+    zipStripPrefix: input.zipStripPrefix,
     dockerfile,
     imageTag,
     harborHost: HARBOR_HOST,
     buildEnvVars,
+    // customScripts/buildScript/startScript are already baked into `dockerfile`
+    // above via getDockerfile() — no need to thread them through here.
   });
 
   await createJob(BUILD_NAMESPACE, job);

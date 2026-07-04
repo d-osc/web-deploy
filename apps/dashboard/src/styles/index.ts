@@ -205,6 +205,150 @@ export function injectStyles() {
     margin: '8px 0 0',
   });
 
+  // Scripts tab — reuses .envvar__row / .envvar__input / .envvar__key for the
+  // editable row layout, so only the radio columns + header + skip-row need
+  // their own classes.
+  css.addClass('scripts__header', {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+    padding: '0 0 4px',
+    fontSize: '12px',
+    color: '#666',
+    fontWeight: 500,
+    borderBottom: '1px solid #e5e5e5',
+    marginBottom: '4px',
+  });
+  css.addClass('scripts__col', { flexShrink: 0 });
+  css.addClass('scripts__col--radio', { width: '52px', textAlign: 'center' });
+  css.addClass('scripts__col--name', { width: '180px' });
+  css.addClass('scripts__col--value', { flex: 1 });
+  css.addClass('scripts__col--action', { width: '80px' });
+  css.addClass('scripts__radio-cell', {
+    width: '52px',
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  });
+  css.addClass('scripts__radio', { cursor: 'pointer' });
+  css.addClass('scripts__name-input', { width: '180px' });
+  css.addClass('scripts__skip-row', {
+    marginTop: '4px',
+    paddingTop: '8px',
+    borderTop: '1px dashed #e5e5e5',
+  });
+  css.addClass('scripts__skip-label', {
+    fontSize: '13px',
+    color: '#666',
+    fontStyle: 'italic',
+  });
+
+  // Read-only preview of detected scripts shown on the New project → Upload
+  // zip form. Reuses the envvar/scripts row styling conceptually but is its
+  // own family because the rows are non-interactive and a touch denser.
+  css.addClass('scripts-preview', {
+    border: '1px solid #e5e7eb',
+    borderRadius: '6px',
+    background: '#fafafa',
+    padding: '6px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    maxHeight: '220px',
+    overflowY: 'auto',
+  });
+  css.addClass('scripts-preview__row', {
+    display: 'grid',
+    gridTemplateColumns: '160px 1fr',
+    gap: '8px',
+    padding: '4px 6px',
+    fontSize: '13px',
+    borderBottom: '1px solid #eee',
+  });
+  css.addClass('scripts-preview__row:last-child', {
+    borderBottom: 'none',
+  });
+  css.addClass('scripts-preview__name', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    color: '#0066cc',
+    fontWeight: 500,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  });
+  css.addClass('scripts-preview__value', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    color: '#444',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  });
+
+  // Inline role picker on the upload form's detected-scripts preview. Adds
+  // three radio columns (Install / Build / Start) before the name column.
+  // Switches the row from grid (name+value) to flex so the radio cells sit
+  // in front. Reuses scripts-preview__name/__value for the right half.
+  css.addClass('scripts-preview--editable .scripts-preview__row', {
+    display: 'flex',
+    gap: '4px',
+    alignItems: 'center',
+    padding: '4px 6px',
+    fontSize: '13px',
+    borderBottom: '1px solid #eee',
+  });
+  css.addClass('scripts-preview__field-header', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+  });
+  css.addClass('scripts-preview__header', {
+    display: 'flex',
+    gap: '4px',
+    alignItems: 'center',
+    padding: '0 6px 4px',
+    fontSize: '11px',
+    color: '#666',
+    fontWeight: 500,
+    borderBottom: '1px solid #e5e5e5',
+    marginBottom: '2px',
+  });
+  css.addClass('scripts-preview__col', { flexShrink: 0 });
+  css.addClass('scripts-preview__col--radio', { width: '46px', textAlign: 'center' });
+  css.addClass('scripts-preview__col--name', { width: '140px' });
+  css.addClass('scripts-preview__col--value', { flex: 1 });
+  css.addClass('scripts-preview__col--action', { width: '80px' });
+  css.addClass('scripts-preview__radio-cell', {
+    width: '46px',
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  });
+  css.addClass('scripts-preview__name-input', {
+    width: '140px',
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+  });
+  css.addClass('scripts-preview__skip-row', {
+    marginTop: '2px',
+    paddingTop: '6px',
+    borderTop: '1px dashed #e5e5e5',
+    borderBottom: 'none',
+  });
+  css.addClass('scripts-preview__skip-label', {
+    fontSize: '12px',
+    color: '#666',
+    fontStyle: 'italic',
+  });
+  // Small-button variant used in form headers (e.g. "Add script" beside the
+  // Scripts label). Tighter padding so it sits on the same baseline as the
+  // label without visually dominating the row.
+  css.addClass('btn--small', {
+    padding: '4px 10px',
+    fontSize: '12px',
+  });
+
   css.addClass('webhook__card', {
     border: '1px solid #e5e7eb',
     borderRadius: '8px',
@@ -1051,6 +1195,18 @@ export function injectStyles() {
     display: 'block',
     marginTop: '4px',
     fontSize: '12px',
+  });
+
+  // Inline input + action button row. Used by the Git clone tab's URL field
+  // + ตรวจสอบ button so they sit side-by-side. The input flexes to fill
+  // available width; the button stays its natural size.
+  css.addClass('form__inline-row', {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+  });
+  css.addClass('form__inline-row input', {
+    flex: 1,
   });
 
   css.inject();

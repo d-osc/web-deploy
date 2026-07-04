@@ -1,4 +1,36 @@
-export type GitProvider = 'github' | 'gitlab';
+/**
+ * Git hosting provider for a project's source.
+ *
+ *   github — repo field is "owner/name", URL is built as github.com/<repo>.git
+ *   gitlab — repo field is "owner/name", URL is built as gitlab.com/<repo>.git
+ *   custom — repo field is the FULL git URL (https://... or git@...). Used
+ *           by the "git clone" tab where the user pastes an arbitrary URL
+ *           instead of going through an OAuth-walled garden. Public repos
+ *           only in v1 — private would need a credentials helper we don't
+ *           ship yet. Bitbucket-only repos also go through 'custom' for now
+ *           (no dedicated Bitbucket OAuth flow yet).
+ */
+export type GitProvider = 'github' | 'gitlab' | 'custom';
+
+/**
+ * Result of inspecting a public git repo by shallow-cloning to a temp dir.
+ * Returned by `POST /api/projects/inspect-git` and consumed by the dashboard's
+ * "Git clone" tab to pre-fill name/engine/scripts fields — same UX as Manual
+ * upload, but source is a git URL.
+ *
+ * Shape mirrors `ZipInspectionResult` from `apps/dashboard/src/utils/zip-inspect.ts`
+ * so the dashboard can reuse `detectEngine()` + scripts extraction verbatim.
+ */
+export interface GitInspectionResult {
+  /** File paths relative to repo root (dirs end with '/'), capped at 500 entries. */
+  files: string[];
+  /** Parsed root package.json, or null when missing/unparseable. */
+  packageJson: Record<string, unknown> | null;
+  /** './package.json' when packageJson is non-null, else null. */
+  packageJsonPath: string | null;
+  /** Default branch from `git ls-remote --symref`. Falls back to 'main'. */
+  defaultBranch: string;
+}
 
 /**
  * JS/TS runtime engine used to run the project's build + start commands.
@@ -65,6 +97,56 @@ export interface Project {
   sourceKind?: ProjectSourceKind;
   /** ISO timestamp of the most recent zip upload (set when sourceKind='zip'). */
   zipUploadedAt?: string;
+  /**
+   * Path prefix to strip when extracting this project's zip (set when
+   * sourceKind='zip'). Empty string = files are at the zip root. Non-empty
+   * (e.g. 'myproject/') means the zip wraps a single top-level directory
+   * and the build job's init script must lift its contents to /workspace
+   * before kaniko runs.
+   *
+   * Computed at upload time by scanning the zip's central directory for
+   * the root-most package.json (or deno.json/bun.lock) and taking its
+   * parent directory. Stored on the project so we don't re-scan on every
+   * deployment.
+   */
+  zipStripPrefix?: string;
+  /**
+   * Scripts detected from package.json at upload time (zip source only).
+   * Read-only reference for the dashboard — never mutated. The dashboard's
+   * Scripts tab uses this as the initial draft state when customScripts is
+   * unset. Empty object when package.json had no `scripts` field.
+   */
+  detectedScripts?: Record<string, string>;
+  /**
+   * User-modified scripts that REPLACE package.json's `scripts` field at
+   * build time. Undefined = use detectedScripts verbatim (no overrides).
+   * When set, the dashboard sends the FULL final scripts object (after
+   * edits/adds/removes), not a diff — simpler semantics, idempotent saves.
+   */
+  customScripts?: Record<string, string>;
+  /**
+   * Script name used for the build step. Defaults to 'build'. If the named
+   * script doesn't exist in the final scripts (after customScripts merge),
+   * the build step is skipped (matches current `--if-present` semantics).
+   * Empty string = skip build entirely.
+   */
+  buildScript?: string;
+  /**
+   * Script name run AFTER the default install step (npm ci / bun install).
+   * Undefined or '' = no extra setup (deps still install via the engine
+   * default). When set, `npm run <installScript>` runs after the default
+   * install completes — useful for post-install setup (download binaries,
+   * generate code, build native add-ons, etc). Replaces-install semantics
+   * would defeat Docker layer caching for the common case, so we go with
+   * "additional step" instead.
+   */
+  installScript?: string;
+  /**
+   * Script name used as the runtime entrypoint. Defaults to 'start' if
+   * detectedScripts has a `start` key, else the first script alphabetically.
+   * Always required — server rejects PATCH that leaves it empty.
+   */
+  startScript?: string;
   webhookSecret?: string;
   /** Encrypted PAT for commit-status reports. Persisted in db/vcs-tokens, not here. */
   previewEnabled?: boolean;
@@ -524,6 +606,7 @@ export type AuditAction =
   | 'project.create'
   | 'project.update'
   | 'project.delete'
+  | 'project.inspect-git'
   // deployments
   | 'deployment.create'
   | 'deployment.cancel'

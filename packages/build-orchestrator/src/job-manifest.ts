@@ -18,6 +18,13 @@ export interface BuildJobInput {
   // ─── zip-specific (used when sourceKind='zip') ────────────────────────
   /** HTTP URL the init container fetches + unzips into /workspace. */
   zipUrl?: string;
+  /**
+   * Path prefix the init script strips after unzip. Empty string = files
+   * are at zip root (no stripping). Non-empty = the zip wraps a single
+   * top-level directory; init script moves /workspace/<prefix>/* up to
+   * /workspace so kaniko's `COPY package*.json ./` resolves.
+   */
+  zipStripPrefix?: string;
   // ─── common ───────────────────────────────────────────────────────────
   dockerfile: string;
   imageTag: string;
@@ -42,16 +49,39 @@ export function createBuildJobManifest(input: BuildJobInput): V1Job {
     // command not found` (exit 127) before fetching anything. --retry 3 on
     // curl handles transient control-plane restarts mid-build.
     initImage = 'alpine:3.20';
+    // The script branches on ZIP_STRIP_PREFIX: when empty, files are at
+    // the zip root and no lifting is needed. When non-empty, the zip
+    // wraps a single top-level dir (most common for Finder "Compress
+    // <folder>" + GitHub "Download ZIP") and we lift its contents up.
+    // The prefix is computed server-side by findStripPrefix() at upload
+    // time and stored on the Project, so we don't recompute it per build.
+    const stripPrefix = (input.zipStripPrefix ?? '').trim();
+    const liftCommands =
+      stripPrefix.length > 0
+        ? [
+            // macOS Finder junk — strip if present at the (possibly-nested)
+            // root. Use find so we don't have to know the exact path.
+            'find /workspace -name __MACOSX -type d -prune -exec rm -rf {} + 2>/dev/null || true',
+            // Lift the contents of /workspace/<prefix> (including dotfiles)
+            // up to /workspace. cp -a with the trailing /. is the canonical
+            // "copy directory contents including hidden" idiom. Quotes
+            // around the path handle folder names with spaces.
+            `cp -a "/workspace/${stripPrefix}." /workspace/`,
+            `rm -rf "/workspace/${stripPrefix}"`,
+          ]
+        : [
+            // Even when files are at the root, macOS users may have a
+            // __MACOSX junk dir from Finder right-click compression.
+            'rm -rf /workspace/__MACOSX 2>/dev/null || true',
+          ];
     initScript = [
       'set -e',
       'apk add --no-cache curl unzip',
       `curl --retry 3 --fail -sSL -o /tmp/src.zip ${input.zipUrl}`,
-      // `-d /workspace` extracts the zip there. Some zips ship with a
-      // top-level folder; users are responsible for zipping at the right
-      // level (their package.json must be at /workspace/package.json).
       `unzip -q /tmp/src.zip -d /workspace`,
-      `echo '${dockerfileB64}' | base64 -d > /workspace/Dockerfile`,
       'rm /tmp/src.zip',
+      ...liftCommands,
+      `echo '${dockerfileB64}' | base64 -d > /workspace/Dockerfile`,
       'ls -la /workspace',
     ].join('\n');
   } else {

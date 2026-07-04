@@ -62,13 +62,5 @@ export const envVars = [
     "encryptedValue": "lyBulkbfy3QDm0Ni:/qxt5g==:kYc1S8Ot1esLheE1PFWtAQ==",
     "scope": "runtime",
     "createdAt": "2026-07-01T13:44:44.835Z"
-  },
-  {
-    "id": "efe43d33-5e77-4ace-b1bb-943e920fda99",
-    "projectId": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
-    "key": "JWT_VAR",
-    "encryptedValue": "oWE0md6zPbubBdPb:hKs=:vrFprqUP7w8CG9FcVKr91w==",
-    "scope": "runtime",
-    "createdAt": "2026-07-01T15:10:50.851Z"
   }
 ];

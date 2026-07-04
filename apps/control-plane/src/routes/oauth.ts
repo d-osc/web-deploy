@@ -63,7 +63,7 @@ function dashboardCallbackUrl(token: string, error?: string): string {
   const params = new URLSearchParams();
   if (token) params.set('token', token);
   if (error) params.set('error', error);
-  return `${base}/#/login/callback?${params.toString()}`;
+  return `${base}/login/callback?${params.toString()}`;
 }
 
 export function registerOauthRoutes(api: ServerRouter): void {
@@ -415,6 +415,6 @@ async function handleReposCallback(
   // Dashboard uses hash-mode routing — server only serves the SPA shell at
   // `/`, so /projects/new would 404. Insert the `#` separator so the path
   // lands inside the hash where the client router can pick it up.
-  ctx.res.writeHead(302, { Location: `${base}/#${returnTo}` });
+  ctx.res.writeHead(302, { Location: `${base}/${returnTo}` });
   ctx.res.end();
 }

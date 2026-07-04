@@ -31,6 +31,7 @@ import type {
   AuditLogListResponse,
   AuditLogQuery,
   GitHubRepoListResponse,
+  GitInspectionResult,
   Engine,
 } from '@web-deploy/shared-types';
 import { clearToken, getToken } from '../state/auth.ts';
@@ -54,8 +55,8 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers });
   if (res.status === 401) {
     clearToken();
-    if (!window.location.hash.startsWith('#/login')) {
-      window.location.assign('/#/login');
+    if (!window.location.pathname.startsWith('/login')) {
+      window.location.assign('/login');
     }
     throw new ApiError(401, 'unauthorized', 'unauthorized');
   }
@@ -82,16 +83,26 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
  * skips the auto-Content-Type and passes the body through untouched.
  *
  * Auth + error handling are identical to apiFetch so callers can drop-in.
+ * `extraHeaders` is for custom metadata that doesn't fit cleanly in query
+ * params (large JSON payloads, base64 blobs, etc) — e.g. customScripts on
+ * /upload-zip.
  */
 async function apiUpload<T>(
   path: string,
   body: ArrayBuffer,
-  init?: { method?: string; contentType?: string }
+  init?: {
+    method?: string;
+    contentType?: string;
+    extraHeaders?: Record<string, string>;
+  }
 ): Promise<T> {
   const token = getToken();
   const headers = new Headers();
   if (token) headers.set('Authorization', `Bearer ${token}`);
   headers.set('Content-Type', init?.contentType ?? 'application/zip');
+  if (init?.extraHeaders) {
+    for (const [k, v] of Object.entries(init.extraHeaders)) headers.set(k, v);
+  }
   const res = await fetch(path, {
     method: init?.method ?? 'POST',
     headers,
@@ -99,8 +110,8 @@ async function apiUpload<T>(
   });
   if (res.status === 401) {
     clearToken();
-    if (!window.location.hash.startsWith('#/login')) {
-      window.location.assign('/#/login');
+    if (!window.location.pathname.startsWith('/login')) {
+      window.location.assign('/login');
     }
     throw new ApiError(401, 'unauthorized', 'unauthorized');
   }
@@ -202,8 +213,50 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  /**
+   * Replace package.json's scripts field + pick which scripts run at install,
+   * build, and start. Zip-sourced projects only (git projects don't extract
+   * scripts at create time — separate slice). Server validates that
+   * startScript is a key in customScripts, buildScript is either '' or a key,
+   * and installScript is either '' (default install only) or a key.
+   */
+  updateProjectScripts: (
+    id: string,
+    body: {
+      customScripts: Record<string, string>;
+      buildScript: string;
+      startScript: string;
+      installScript: string;
+    }
+  ) =>
+    apiFetch<Project>(`/api/projects/${id}/scripts`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   deleteProject: (id: string) =>
     apiFetch<{ ok: true }>(`/api/projects/${id}`, { method: 'DELETE' }),
+  /**
+   * Inspect a public git repo by shallow-cloning server-side. Used by the
+   * "Git clone" tab on the New project page so the user can pick
+   * install/build/start scripts BEFORE creating the project — same UX as
+   * Manual upload's zip inspection.
+   *
+   * Server does `git ls-remote --symref` (default branch) +
+   * `git clone --depth=1 --single-branch` to a temp dir, reads package.json +
+   * top-level files, returns the same shape as zip inspection so the client
+   * can reuse detectEngine() + scripts extraction verbatim. Temp dir is
+   * cleaned up in a finally block.
+   *
+   * Errors land in ApiError.message — the server maps git stderr to friendly
+   * hints ("Couldn't reach that URL…" / "Repo not found or requires
+   * authentication…"). ApiError.code may be 'INVALID_URL',
+   * 'CREDENTIALS_BLOCKED', 'CLONE_FAILED', or 'TIMEOUT'.
+   */
+  inspectGitRepo: (url: string): Promise<GitInspectionResult> =>
+    apiFetch<GitInspectionResult>('/api/projects/inspect-git', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
   createProject: (data: {
     name: string;
     /**
@@ -213,8 +266,20 @@ export const api = {
      * this field exists in the type for the Settings page and back-compat.
      */
     framework?: string;
-    engine?: 'node' | 'deno' | 'bun';
-    gitSource: { provider: 'github' | 'gitlab'; repo: string; branch: string };
+    engine?: Engine;
+    gitSource: { provider: 'github' | 'gitlab' | 'custom'; repo: string; branch: string };
+    /**
+     * Optional script picks + override — only sent from the Git clone tab
+     * (after a successful Verify). Server validates them via the same
+     * helper as PATCH /scripts. Manual upload uses createProjectFromZip
+     * instead (different transport — raw-binary POST). Git-clone projects
+     * always send customScripts (full edited map) because the server has
+     * no detectedScripts to fall back on (Option A3 in the plan).
+     */
+    customScripts?: Record<string, string>;
+    installScript?: string;
+    buildScript?: string;
+    startScript?: string;
   }) =>
     apiFetch<Project>('/api/projects', {
       method: 'POST',
@@ -222,18 +287,52 @@ export const api = {
     }),
   /**
    * Create a new zip-sourced project. The zip bytes are POSTed raw
-   * (Content-Type: application/zip); name + engine ride in query params so
-   * we don't have to build multipart bodies (elit's parseBody doesn't parse
-   * multipart — see raw-body-patch.ts).
+   * (Content-Type: application/zip); name + engine + optional script picks
+   * ride in query params so we don't have to build multipart bodies (elit's
+   * parseBody doesn't parse multipart — see raw-body-patch.ts).
    *
    * Server validates PK magic bytes + maxZipBytes before persisting to
    * config.uploadsDir. The first deployment kicks off automatically.
+   *
+   * The optional installScript/buildScript/startScript are sent when the
+   * user picks them on the upload form's inline preview. Each must be either
+   * empty (skip / use detection default) or a key in the detected scripts.
+   *
+   * customScripts (the full edited map, when the user added/edited/removed
+   * scripts on the upload form) is base64-JSON'd into the
+   * X-Custom-Scripts-B64 header — query params cap at ~8KB and a 5-script
+   * map with 1KB values would blow past that. Headers handle 16KB+ comfortably.
    */
-  createProjectFromZip: (data: { name: string; engine: Engine }, bytes: ArrayBuffer) =>
-    apiUpload<Project>(
-      `/api/projects/upload-zip?name=${encodeURIComponent(data.name)}&engine=${encodeURIComponent(data.engine)}`,
-      bytes
-    ),
+  createProjectFromZip: (
+    data: {
+      name: string;
+      engine: Engine;
+      installScript?: string;
+      buildScript?: string;
+      startScript?: string;
+      customScripts?: Record<string, string>;
+    },
+    bytes: ArrayBuffer
+  ) => {
+    const params = new URLSearchParams({
+      name: data.name,
+      engine: data.engine,
+    });
+    if (data.installScript !== undefined) params.set('installScript', data.installScript);
+    if (data.buildScript !== undefined) params.set('buildScript', data.buildScript);
+    if (data.startScript !== undefined) params.set('startScript', data.startScript);
+    const extraHeaders: Record<string, string> = {};
+    if (data.customScripts !== undefined) {
+      // UTF-8-safe base64 — script values may contain non-ASCII chars.
+      const json = JSON.stringify(data.customScripts);
+      extraHeaders['X-Custom-Scripts-B64'] = btoa(unescape(encodeURIComponent(json)));
+    }
+    return apiUpload<Project>(
+      `/api/projects/upload-zip?${params.toString()}`,
+      bytes,
+      { extraHeaders }
+    );
+  },
   /**
    * Replace the zip for an existing zip-sourced project and kick off a fresh
    * deployment. Same raw-binary POST shape as createProjectFromZip.

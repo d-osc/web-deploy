@@ -97,57 +97,5 @@ export const projects = [
     "webhookSecret": "b411b2bb0739b5488a9d9abdc3de6f228ff414231b829dde54fc744e9740b68d",
     "createdAt": "2026-07-01T13:49:21.636Z",
     "ownerId": "legacy-admin"
-  },
-  {
-    "id": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
-    "name": "scope-test",
-    "framework": "static",
-    "gitSource": {
-      "provider": "github",
-      "repo": "test/repo",
-      "branch": "main"
-    },
-    "webhookSecret": "99bd9b6aa47a2ba05def65ec52d6c3c0461aaf0434eb427277837fe17f8a174c",
-    "createdAt": "2026-07-01T15:09:01.329Z",
-    "ownerId": "9d33fb31-b331-43c7-944c-a290bc57088f"
-  },
-  {
-    "id": "f47a3eee-d288-462f-b7fc-91562deef606",
-    "name": "scope-test-2",
-    "framework": "static",
-    "gitSource": {
-      "provider": "github",
-      "repo": "test/repo",
-      "branch": "main"
-    },
-    "webhookSecret": "cd8aecf48649decb8e3a6c525d40ec5aecf08a5f8611decf5ff8c5546f5c3202",
-    "createdAt": "2026-07-01T15:09:21.885Z",
-    "ownerId": "9d33fb31-b331-43c7-944c-a290bc57088f"
-  },
-  {
-    "id": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
-    "name": "scope-test-3",
-    "framework": "static",
-    "gitSource": {
-      "provider": "github",
-      "repo": "test/repo",
-      "branch": "main"
-    },
-    "webhookSecret": "d99c482b05e11e732dfd70c97bb1aee8440f37c9b248c75477bf2b0e55e5d4c3",
-    "createdAt": "2026-07-01T15:09:30.707Z",
-    "ownerId": "9d33fb31-b331-43c7-944c-a290bc57088f"
-  },
-  {
-    "id": "988a95ca-52ae-4a2f-a6a4-9efbcac9d163",
-    "name": "ro-play",
-    "framework": "vite",
-    "gitSource": {
-      "provider": "github",
-      "repo": "n-devs/ro-play",
-      "branch": "main"
-    },
-    "webhookSecret": "1329b1268bdd6ebe1380c0678e53c4d7a4f9da6fa78ba6bf99e9b7c5d50d1a1c",
-    "createdAt": "2026-07-01T17:41:00.783Z",
-    "ownerId": "9d33fb31-b331-43c7-944c-a290bc57088f"
   }
 ];

@@ -78,6 +78,16 @@ export async function createGitDeployment(
     engine: project.engine,
     sourceKind: project.sourceKind ?? 'git',
     gitSource: project.gitSource,
+    // Forward the user's script picks so the Dockerfile uses the chosen
+    // install + build + start scripts (and any customScripts override).
+    // Git-clone projects created via the new "Verify URL" flow store these
+    // at create time; legacy git projects (GitHub OAuth, older installs)
+    // have them undefined, which the build pipeline treats as "use the
+    // package.json defaults" — no behavior change for those.
+    customScripts: project.customScripts,
+    installScript: project.installScript,
+    buildScript: project.buildScript,
+    startScript: project.startScript,
   }).catch(async (err) => {
     console.error(`[deployments] triggerBuild failed for ${deployment.id}:`, err);
     await patchDeployment(deployment.id, {
@@ -137,6 +147,15 @@ export async function createZipDeployment(project: Project): Promise<Deployment>
     // builds; pass the project's stored value (may be empty for zip-only
     // projects) so the type checks.
     gitSource: project.gitSource,
+    // Forward the project's stored strip prefix so the init container
+    // knows where to find package.json relative to the zip root.
+    zipStripPrefix: project.zipStripPrefix ?? '',
+    // Forward the user's script picks so the Dockerfile uses the chosen
+    // install + build + start scripts (and any customScripts override).
+    customScripts: project.customScripts,
+    installScript: project.installScript,
+    buildScript: project.buildScript,
+    startScript: project.startScript,
   }).catch(async (err) => {
     console.error(`[deployments] triggerBuild (zip) failed for ${deployment.id}:`, err);
     await patchDeployment(deployment.id, {
@@ -455,16 +474,29 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
         return;
       }
 
-      // Main deploy: re-create with same sha if we still know it, else 'HEAD'.
-      const sha = source.source.sha && source.source.sha !== 'HEAD' ? source.source.sha : 'HEAD';
-      const redone = await createGitDeployment(project, sha);
+      // Main deploy: re-create with the same source semantics as the original.
+      // For zip-sourced projects, route through createZipDeployment so the
+      // build job gets sourceKind='zip' + the project's stored zipStripPrefix
+      // (createGitDeployment would emit a git-style init script that ignores
+      // both, and the kaniko build would fail with package.json ENOENT when
+      // the zip wraps a top-level directory). For git projects, re-create
+      // pinned to the same sha if we still know it, else 'HEAD'.
+      let redone: Deployment;
+      let retrySha: string;
+      if ((project.sourceKind ?? 'git') === 'zip') {
+        redone = await createZipDeployment(project);
+        retrySha = 'zip';
+      } else {
+        retrySha = source.source.sha && source.source.sha !== 'HEAD' ? source.source.sha : 'HEAD';
+        redone = await createGitDeployment(project, retrySha);
+      }
       void appendEvent({
         actorUserId: user.id,
         actorUsername: user.username,
         action: 'deployment.retry',
         projectId,
         targetResourceId: redone.id,
-        metadata: { retriedFrom: source.id, kind: 'main', sha },
+        metadata: { retriedFrom: source.id, kind: 'main', sha: retrySha },
         ipAddress: clientIp(ctx.req),
       }).catch((err) => console.error('[audit] deployment.retry:', err));
       const response: CreateDeploymentResponse = { deployment: redone };

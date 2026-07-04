@@ -10,7 +10,7 @@ export const users = [
     "isAdmin": false,
     "active": true,
     "createdAt": "2026-07-01T14:32:17.395Z",
-    "lastLoginAt": "2026-07-01T16:24:34.233Z",
+    "lastLoginAt": "2026-07-04T12:09:13.922Z",
     "githubRepoAccessToken": "/fXUk7WNfmB2uazg:5PTLikg2rgEsJ3togDKlo4wwazqKY6c/UPFQYNdBrLi+xITwbbnDLA==:oQhooBOqGd99eIHc+SvlxA==",
     "githubRepoTokenUpdatedAt": "2026-07-03T21:18:04.087Z"
   },

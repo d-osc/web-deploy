@@ -143,10 +143,41 @@ export interface TriggerBuildInput {
    * fetches the project's zip from the control plane's HTTP endpoint.
    */
   sourceKind?: ProjectSourceKind;
+  /**
+   * Path prefix the init script strips after unzipping (zip source only).
+   * Empty/undefined means files are at the zip root. Non-empty
+   * ('myproject/') means the zip wraps a single top-level directory and
+   * the init container lifts its contents to /workspace before kaniko
+   * runs. Computed by findStripPrefix() at upload time, stored on Project.
+   */
+  zipStripPrefix?: string;
   /** When set, the Kaniko job checks out this exact sha (used by PR previews). */
   gitSha?: string;
   /** When set, this is a preview build: emits commit statuses + uses preview host. */
   preview?: PreviewContext;
+  /**
+   * Optional override for package.json's `scripts` field. When set, the
+   * build patches package.json with this object (REPLACE, not merge) before
+   * running npm ci/build. Undefined = use the source's scripts verbatim.
+   */
+  customScripts?: Record<string, string>;
+  /**
+   * Script name to run for the build step (default 'build'). Empty string =
+   * skip build entirely. When set to a name that isn't in scripts (after the
+   * customScripts override), the build step is skipped.
+   */
+  buildScript?: string;
+  /**
+   * Script name to run AFTER the default install (npm ci / bun install).
+   * Empty/undefined = no extra setup. When set, `npm run <installScript>`
+   * runs after the engine's default install completes.
+   */
+  installScript?: string;
+  /**
+   * Script name to run as the runtime entrypoint (default 'start'). Must
+   * exist in the final scripts (after override) for the pod to start.
+   */
+  startScript?: string;
 }
 
 export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
@@ -179,8 +210,13 @@ export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
     // zip source: build the kaniko-fetchable URL from the projectId. The
     // GET /api/zip-uploads/:projectId endpoint serves the file.
     zipUrl: sourceKind === 'zip' ? zipUrlFor(input.projectId) : undefined,
+    zipStripPrefix: sourceKind === 'zip' ? input.zipStripPrefix : undefined,
     gitSha: input.gitSha,
     buildEnvVars,
+    customScripts: input.customScripts,
+    buildScript: input.buildScript,
+    installScript: input.installScript,
+    startScript: input.startScript,
   });
 
   // Re-check status: a sibling deploy may have cancelled us while startBuild
