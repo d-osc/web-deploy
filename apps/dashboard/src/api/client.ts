@@ -1,0 +1,411 @@
+import type {
+  Project,
+  ProjectListResponse,
+  ProjectUpdateRequest,
+  Deployment,
+  DeploymentListResponse,
+  CreateDeploymentResponse,
+  EnvVarListItem,
+  EnvVarListResponse,
+  Domain,
+  DomainListResponse,
+  WebhookConfig,
+  RotateWebhookSecretResponse,
+  VcsTokenStatus,
+  NotificationStatus,
+  PublicConfigResponse,
+  CurrentUserResponse,
+  User,
+  UserListResponse,
+  PersonalAccessToken,
+  PatListResponse,
+  PatCreateResponse,
+  PatCreateRequest,
+  ProjectMember,
+  ProjectMemberListResponse,
+  ProjectMemberInviteRequest,
+  ProjectMemberRole,
+  Invitation,
+  InvitationListResponse,
+  AuditEvent,
+  AuditLogListResponse,
+  AuditLogQuery,
+  GitHubRepoListResponse,
+  Engine,
+} from '@web-deploy/shared-types';
+import { clearToken, getToken } from '../state/auth.ts';
+
+export class ApiError extends Error {
+  /** Stable machine code from the server's `{ error: ... }` field, if present. */
+  code: string | null;
+  constructor(public status: number, message: string, code: string | null = null) {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(init?.headers);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (init?.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(path, { ...init, headers });
+  if (res.status === 401) {
+    clearToken();
+    if (!window.location.hash.startsWith('#/login')) {
+      window.location.assign('/#/login');
+    }
+    throw new ApiError(401, 'unauthorized', 'unauthorized');
+  }
+  if (!res.ok) {
+    let message = `request failed (${res.status})`;
+    let code: string | null = null;
+    try {
+      const body = await res.json();
+      if (body?.message) message = body.message;
+      if (typeof body?.error === 'string') code = body.error;
+    } catch {
+      // ignore JSON parse errors
+    }
+    throw new ApiError(res.status, message, code);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+/**
+ * Variant of apiFetch for raw-binary POST bodies (zip uploads). The default
+ * apiFetch helper forces Content-Type: application/json on any body — we
+ * need to send bytes as application/zip or octet-stream, so this helper
+ * skips the auto-Content-Type and passes the body through untouched.
+ *
+ * Auth + error handling are identical to apiFetch so callers can drop-in.
+ */
+async function apiUpload<T>(
+  path: string,
+  body: ArrayBuffer,
+  init?: { method?: string; contentType?: string }
+): Promise<T> {
+  const token = getToken();
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  headers.set('Content-Type', init?.contentType ?? 'application/zip');
+  const res = await fetch(path, {
+    method: init?.method ?? 'POST',
+    headers,
+    body,
+  });
+  if (res.status === 401) {
+    clearToken();
+    if (!window.location.hash.startsWith('#/login')) {
+      window.location.assign('/#/login');
+    }
+    throw new ApiError(401, 'unauthorized', 'unauthorized');
+  }
+  if (!res.ok) {
+    let message = `request failed (${res.status})`;
+    let code: string | null = null;
+    try {
+      const respBody = await res.json();
+      if (respBody?.message) message = respBody.message;
+      if (typeof respBody?.error === 'string') code = respBody.error;
+    } catch {
+      // ignore JSON parse errors
+    }
+    throw new ApiError(res.status, message, code);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  getPublicConfig: () => apiFetch<PublicConfigResponse>('/api/config'),
+  // ─── Current user / self ────────────────────────────────────────────────
+  getMe: () => apiFetch<CurrentUserResponse>('/api/me'),
+  logout: () => apiFetch<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  claimAdmin: (claimToken: string) =>
+    apiFetch<{ token: string; user: CurrentUserResponse; reassignedProjects: number }>(
+      '/api/auth/claim-admin',
+      { method: 'POST', body: JSON.stringify({ claimToken }) }
+    ),
+  // ─── PATs ───────────────────────────────────────────────────────────────
+  listPats: async (): Promise<PersonalAccessToken[]> => {
+    const r = await apiFetch<PatListResponse>('/api/me/tokens');
+    return r.tokens;
+  },
+  createPat: (req: PatCreateRequest) =>
+    apiFetch<PatCreateResponse>('/api/me/tokens', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }),
+  revokePat: (id: string) =>
+    apiFetch<{ ok: true }>(`/api/me/tokens/${id}`, { method: 'DELETE' }),
+  // ─── Invitations ─────────────────────────────────────────────────────────
+  listInvitations: async (): Promise<Invitation[]> => {
+    const r = await apiFetch<InvitationListResponse>('/api/me/invitations');
+    return r.invitations;
+  },
+  acceptInvitation: (id: string) =>
+    apiFetch<{ member: ProjectMember }>(`/api/invitations/${id}/accept`, {
+      method: 'POST',
+    }),
+  declineInvitation: (id: string) =>
+    apiFetch<{ ok: true }>(`/api/invitations/${id}/decline`, { method: 'POST' }),
+  // ─── Users (admin) ───────────────────────────────────────────────────────
+  listUsers: async (): Promise<User[]> => {
+    const r = await apiFetch<UserListResponse>('/api/users');
+    return r.users;
+  },
+  setUserAdmin: (id: string, isAdmin: boolean) =>
+    apiFetch<User>(`/api/users/${id}/admin`, {
+      method: 'POST',
+      body: JSON.stringify({ isAdmin }),
+    }),
+  activateUser: (id: string) =>
+    apiFetch<User>(`/api/users/${id}/activate`, { method: 'POST' }),
+  deactivateUser: (id: string) =>
+    apiFetch<User>(`/api/users/${id}/deactivate`, { method: 'POST' }),
+  // ─── Project members ─────────────────────────────────────────────────────
+  listMembers: async (projectId: string): Promise<ProjectMember[]> => {
+    const r = await apiFetch<ProjectMemberListResponse>(
+      `/api/projects/${projectId}/members`
+    );
+    return r.members;
+  },
+  inviteMember: (projectId: string, req: ProjectMemberInviteRequest) =>
+    apiFetch<{ member: ProjectMember; invitation?: Invitation }>(
+      `/api/projects/${projectId}/members`,
+      { method: 'POST', body: JSON.stringify(req) }
+    ),
+  updateMemberRole: (
+    projectId: string,
+    userId: string,
+    role: ProjectMemberRole
+  ) =>
+    apiFetch<ProjectMember>(`/api/projects/${projectId}/members/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (projectId: string, userId: string) =>
+    apiFetch<{ ok: true }>(`/api/projects/${projectId}/members/${userId}`, {
+      method: 'DELETE',
+    }),
+  // ─── Projects ────────────────────────────────────────────────────────────
+  listProjects: async (): Promise<Project[]> => {
+    const r = await apiFetch<ProjectListResponse>('/api/projects');
+    return r.projects;
+  },
+  getProject: (id: string) => apiFetch<Project>(`/api/projects/${id}`),
+  updateProject: (id: string, patch: ProjectUpdateRequest) =>
+    apiFetch<Project>(`/api/projects/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  deleteProject: (id: string) =>
+    apiFetch<{ ok: true }>(`/api/projects/${id}`, { method: 'DELETE' }),
+  createProject: (data: {
+    name: string;
+    /**
+     * Optional framework hint. Omit (or pass undefined) for new projects —
+     * the server defaults to 'auto' which routes through the universal
+     * engine-based Dockerfile. The dropdown is gone from the create UI;
+     * this field exists in the type for the Settings page and back-compat.
+     */
+    framework?: string;
+    engine?: 'node' | 'deno' | 'bun';
+    gitSource: { provider: 'github' | 'gitlab'; repo: string; branch: string };
+  }) =>
+    apiFetch<Project>('/api/projects', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  /**
+   * Create a new zip-sourced project. The zip bytes are POSTed raw
+   * (Content-Type: application/zip); name + engine ride in query params so
+   * we don't have to build multipart bodies (elit's parseBody doesn't parse
+   * multipart — see raw-body-patch.ts).
+   *
+   * Server validates PK magic bytes + maxZipBytes before persisting to
+   * config.uploadsDir. The first deployment kicks off automatically.
+   */
+  createProjectFromZip: (data: { name: string; engine: Engine }, bytes: ArrayBuffer) =>
+    apiUpload<Project>(
+      `/api/projects/upload-zip?name=${encodeURIComponent(data.name)}&engine=${encodeURIComponent(data.engine)}`,
+      bytes
+    ),
+  /**
+   * Replace the zip for an existing zip-sourced project and kick off a fresh
+   * deployment. Same raw-binary POST shape as createProjectFromZip.
+   */
+  reuploadProjectZip: (projectId: string, bytes: ArrayBuffer) =>
+    apiUpload<{ project: Project; deployment: Deployment }>(
+      `/api/projects/${projectId}/reupload-zip`,
+      bytes
+    ),
+  // ─── GitHub integration (Import from GitHub) ───────────────────────────
+  /**
+   * List the authed user's GitHub repos. Server caches 60s per page. May
+   * throw ApiError with code `github_not_connected` (no token stored) or
+   * `github_token_invalid` (revoked/stale) — both should prompt the user
+   * to run startGitHubReposConnect(). `page` is 1-indexed (default 1).
+   */
+  listGitHubRepos: (page?: number) => {
+    const params = new URLSearchParams();
+    if (typeof page === 'number' && page >= 1) params.set('page', String(page));
+    const qs = params.toString();
+    return apiFetch<GitHubRepoListResponse>(
+      `/api/github/repos${qs ? `?${qs}` : ''}`
+    );
+  },
+  /**
+   * Kick off the elevated-scope OAuth round-trip. Returns the GitHub
+   * authorize URL for the dashboard to navigate to as a top-level GET —
+   * cookies set in this response (state, intent, return_to, session) ride
+   * along to the callback. The dashboard MUST NOT hardcode the URL because
+   * the CSRF state is server-generated.
+   */
+  startGitHubReposConnect: (returnTo = '/projects/new') =>
+    apiFetch<{ redirectUrl: string }>('/api/auth/github/repos/start', {
+      method: 'POST',
+      body: JSON.stringify({ returnTo }),
+    }),
+  /**
+   * Revoke and forget the user's stored GitHub repo token. Server revokes
+   * at GitHub's app-token endpoint (best-effort) and clears the field on
+   * the User record. Safe to call when not connected (returns ok).
+   */
+  disconnectGitHubRepos: () =>
+    apiFetch<{ ok: true; revoked: boolean }>(
+      '/api/auth/github/repos/disconnect',
+      { method: 'DELETE' }
+    ),
+  listDeployments: async (projectId: string): Promise<Deployment[]> => {
+    const r = await apiFetch<DeploymentListResponse>(
+      `/api/projects/${projectId}/deployments`
+    );
+    return r.deployments;
+  },
+  createDeployment: async (projectId: string): Promise<Deployment> => {
+    const r = await apiFetch<CreateDeploymentResponse>(
+      `/api/projects/${projectId}/deployments`,
+      { method: 'POST' }
+    );
+    return r.deployment;
+  },
+  rollbackDeployment: async (
+    projectId: string,
+    sourceDeploymentId: string
+  ): Promise<Deployment> => {
+    const r = await apiFetch<CreateDeploymentResponse>(
+      `/api/projects/${projectId}/deployments/${sourceDeploymentId}/rollback`,
+      { method: 'POST' }
+    );
+    return r.deployment;
+  },
+  cancelDeployment: (id: string) =>
+    apiFetch<Deployment>(`/api/deployments/${id}/cancel`, { method: 'POST' }),
+  retryDeployment: async (
+    projectId: string,
+    sourceDeploymentId: string
+  ): Promise<Deployment> => {
+    const r = await apiFetch<CreateDeploymentResponse>(
+      `/api/projects/${projectId}/deployments/${sourceDeploymentId}/retry`,
+      { method: 'POST' }
+    );
+    return r.deployment;
+  },
+  getDeployment: (id: string) => apiFetch<Deployment>(`/api/deployments/${id}`),
+  listEnvVars: async (projectId: string): Promise<EnvVarListItem[]> => {
+    const r = await apiFetch<EnvVarListResponse>(
+      `/api/projects/${projectId}/env-vars`
+    );
+    return r.vars;
+  },
+  setEnvVars: async (
+    projectId: string,
+    vars: Record<string, { value: string; scope: 'runtime' | 'build' }>
+  ): Promise<EnvVarListItem[]> => {
+    const r = await apiFetch<EnvVarListResponse>(
+      `/api/projects/${projectId}/env-vars`,
+      { method: 'PUT', body: JSON.stringify({ vars }) }
+    );
+    return r.vars;
+  },
+  listDomains: async (projectId: string): Promise<Domain[]> => {
+    const r = await apiFetch<DomainListResponse>(
+      `/api/projects/${projectId}/domains`
+    );
+    return r.domains;
+  },
+  createDomain: (projectId: string, hostname: string) =>
+    apiFetch<Domain>(`/api/projects/${projectId}/domains`, {
+      method: 'POST',
+      body: JSON.stringify({ hostname }),
+    }),
+  deleteDomain: (projectId: string, domainId: string) =>
+    apiFetch<{ ok: true }>(`/api/projects/${projectId}/domains/${domainId}`, {
+      method: 'DELETE',
+    }),
+  verifyDomain: (projectId: string, domainId: string) =>
+    apiFetch<Domain>(
+      `/api/projects/${projectId}/domains/${domainId}/verify`,
+      { method: 'POST' }
+    ),
+  getWebhookConfig: (projectId: string) =>
+    apiFetch<WebhookConfig>(`/api/projects/${projectId}/webhook`),
+  rotateWebhookSecret: async (
+    projectId: string
+  ): Promise<string> => {
+    const r = await apiFetch<RotateWebhookSecretResponse>(
+      `/api/projects/${projectId}/webhook/rotate-secret`,
+      { method: 'POST' }
+    );
+    return r.secret;
+  },
+  getVcsTokenStatus: (projectId: string) =>
+    apiFetch<VcsTokenStatus>(`/api/projects/${projectId}/vcs-token`),
+  setVcsToken: (projectId: string, token: string) =>
+    apiFetch<VcsTokenStatus>(`/api/projects/${projectId}/vcs-token`, {
+      method: 'PUT',
+      body: JSON.stringify({ token }),
+    }),
+  clearVcsToken: (projectId: string) =>
+    apiFetch<{ ok: true }>(`/api/projects/${projectId}/vcs-token`, {
+      method: 'DELETE',
+    }),
+  getNotificationStatus: (projectId: string) =>
+    apiFetch<NotificationStatus>(`/api/projects/${projectId}/notifications`),
+  setNotificationConfig: (
+    projectId: string,
+    cfg: { slackUrl?: string; discordUrl?: string }
+  ) =>
+    apiFetch<NotificationStatus>(`/api/projects/${projectId}/notifications`, {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
+  clearNotificationConfig: (projectId: string) =>
+    apiFetch<{ ok: true }>(`/api/projects/${projectId}/notifications`, {
+      method: 'DELETE',
+    }),
+  // ─── Audit log ──────────────────────────────────────────────────────────
+  // Returns events + nextCursor so the page can fetch the next page using
+  // the previous page's oldest timestamp as the cursor. Filters are applied
+  // server-side; the server also enforces visibility (non-admins see only
+  // their own events + events on projects they can access).
+  listAuditEvents: async (
+    query: AuditLogQuery = {}
+  ): Promise<{ events: AuditEvent[]; nextCursor: string | null }> => {
+    const params = new URLSearchParams();
+    if (query.projectId) params.set('projectId', query.projectId);
+    if (query.actorUserId) params.set('actorUserId', query.actorUserId);
+    if (query.action) params.set('action', query.action);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.cursor) params.set('cursor', query.cursor);
+    const qs = params.toString();
+    const r = await apiFetch<AuditLogListResponse>(
+      `/api/audit-log${qs ? `?${qs}` : ''}`
+    );
+    return { events: r.events, nextCursor: r.nextCursor };
+  },
+};

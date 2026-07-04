@@ -1,0 +1,603 @@
+export type GitProvider = 'github' | 'gitlab';
+
+/**
+ * JS/TS runtime engine used to run the project's build + start commands.
+ * Pure-static frameworks (static, vite, elit) ignore this — their build uses
+ * npm and the runtime is always nginx. Only `next` (and future runtime
+ * frameworks) branches on engine:
+ *
+ *   node — npm ci / npm run build / npm start
+ *   bun  — bun install --frozen-lockfile / bun run build / bun run start
+ *   deno — deno task build / deno task start (expects deno.json scripts)
+ *
+ * Defaults to `node` when absent (back-compat for legacy projects).
+ */
+export type Engine = 'node' | 'deno' | 'bun';
+
+/**
+ * Where a project's source code comes from.
+ *
+ *   git — cloned from a GitHub/GitLab repo at build time (the default; what
+ *         every project created before this field existed effectively uses).
+ *   zip — uploaded manually as a .zip file. Stored on the control-plane's
+ *         local filesystem and re-downloaded by each kaniko build's init
+ *         container. Re-uploading a new zip triggers a new deployment.
+ *
+ * Discriminator is `sourceKind`. When kind='git', the existing `gitSource`
+ * field is authoritative. When kind='zip', `gitSource` is ignored (kept on
+ * the type for shape stability) and `zipUploadedAt` reflects the latest
+ * upload.
+ */
+export type ProjectSourceKind = 'git' | 'zip';
+
+export interface GitSource {
+  provider: GitProvider;
+  repo: string;
+  branch: string;
+}
+
+/**
+ * OAuth providers supported for login. GitHub returns a `login`, Google uses
+ * OIDC userinfo (email + profile scopes). Backend advertises the enabled set
+ * via `PublicConfigResponse.oauthProviders` so the dashboard knows which
+ * sign-in buttons to render.
+ */
+export type OAuthProvider = 'github' | 'google';
+
+export interface Project {
+  id: string;
+  name: string;
+  framework: string;
+  gitSource: GitSource;
+  /**
+   * JS/TS runtime engine. Stored on the project so the build orchestrator can
+   * pick the right base image + install command at build time. Optional for
+   * back-compat — legacy projects (created before this field existed) default
+   * to 'node' at the build layer.
+   */
+  engine?: Engine;
+  /**
+   * Where this project's source comes from. Defaults to 'git' for back-compat
+   * (every project created before zip uploads shipped is implicitly git).
+   * When 'zip', the project has no git repo — code is uploaded as a zip file
+   * stored on the control plane, and re-uploads trigger fresh deployments.
+   */
+  sourceKind?: ProjectSourceKind;
+  /** ISO timestamp of the most recent zip upload (set when sourceKind='zip'). */
+  zipUploadedAt?: string;
+  webhookSecret?: string;
+  /** Encrypted PAT for commit-status reports. Persisted in db/vcs-tokens, not here. */
+  previewEnabled?: boolean;
+  /**
+   * User ID of the project owner (the user who created it, or the bootstrap
+   * admin for legacy projects migrated by claim-admin). Undefined on projects
+   * created before multi-user — those are visible to admins only until
+   * claimed. Always set on projects created after the multi-user rollout.
+   */
+  ownerId?: string;
+  createdAt: string;
+}
+
+export type DeploymentKind = 'main' | 'preview';
+
+export type DeploymentStatus =
+  | 'queued'
+  | 'building'
+  | 'deploying'
+  | 'ready'
+  | 'failed'
+  | 'destroyed';
+
+export type DeploymentSource = 'git' | 'manual' | 'cli' | 'api' | 'rollback';
+
+export interface Deployment {
+  id: string;
+  projectId: string;
+  framework: string;
+  source: { type: DeploymentSource; ref: string; sha: string };
+  status: DeploymentStatus;
+  kind?: DeploymentKind;
+  /** PR number for kind='preview'. */
+  prNumber?: number;
+  /** PR title for kind='preview'. */
+  prTitle?: string;
+  /** PR html_url for kind='preview'. */
+  prUrl?: string;
+  /** Custom hostname used (e.g., pr-123.base). Stored so cleanup can find it. */
+  previewHost?: string;
+  imageTag?: string;
+  jobName?: string;
+  k8sDeployment?: string;
+  url?: string;
+  errorMessage?: string;
+  createdAt: string;
+  finishedAt?: string;
+  rolledBackFrom?: string;
+  /**
+   * Set on a rollback deployment that was created automatically by the
+   * deploy-failed detector. Points to the deployment that failed and triggered
+   * the auto-rollback. Empty/undefined means manual rollback (via the UI/CLI
+   * "Rollback to this" button or the rollback endpoint).
+   */
+  autoRollbackFrom?: string;
+  /** When the deployment was destroyed (PR close). Set when status='destroyed'. */
+  destroyedAt?: string;
+}
+
+export interface WebhookConfig {
+  provider: GitProvider;
+  url: string;
+  secret: string;
+  branch: string;
+  contentType: string;
+  events: string[];
+}
+
+export interface RotateWebhookSecretResponse {
+  secret: string;
+}
+
+export interface VcsTokenStatus {
+  provider: GitProvider;
+  /** True when a PAT is stored for this project. */
+  configured: boolean;
+}
+
+export interface VcsTokenSetRequest {
+  token: string;
+}
+
+export interface NotificationConfig {
+  /** Encrypted Slack incoming-webhook URL, when configured. */
+  slackUrl?: string;
+  /** Encrypted Discord webhook URL, when configured. */
+  discordUrl?: string;
+}
+
+/**
+ * Status-only view returned to the dashboard. Booleans rather than URLs so the
+ * UI never handles the raw webhook secrets.
+ */
+export interface NotificationStatus {
+  slackConfigured: boolean;
+  discordConfigured: boolean;
+}
+
+export interface NotificationSetRequest {
+  slackUrl?: string;
+  discordUrl?: string;
+}
+
+/** Lifecycle events the dispatcher is allowed to fire on. */
+export type NotificationEvent =
+  | 'build_failed'
+  | 'deploy_ready'
+  | 'deploy_failed';
+
+export interface PullRequestEvent {
+  provider: GitProvider;
+  action: 'opened' | 'reopened' | 'synchronize' | 'closed';
+  prNumber: number;
+  sha: string;
+  title: string;
+  url: string;
+  /** Source branch name (e.g., "feature-x"). GitLab cleanup uses this. */
+  sourceBranch?: string;
+}
+
+export type DomainType = 'subdomain' | 'custom';
+export type DomainStatus = 'pending' | 'verified' | 'failed';
+export type SslStatus = 'pending' | 'ready' | 'failed';
+
+export interface Domain {
+  id: string;
+  projectId: string;
+  hostname: string;
+  type: DomainType;
+  status: DomainStatus;
+  sslStatus: SslStatus;
+  verificationToken: string;
+  errorMessage?: string;
+  createdAt: string;
+  verifiedAt?: string;
+}
+
+export interface DomainListResponse {
+  domains: Domain[];
+}
+
+export interface CreateDomainRequest {
+  hostname: string;
+}
+
+export type EnvVarScope = 'runtime' | 'build';
+
+export interface EnvVar {
+  id: string;
+  projectId: string;
+  key: string;
+  encryptedValue: string;
+  /**
+   * 'build' = available during image build (kaniko) only; excluded from the
+   * runtime pod. 'runtime' = available in the running pod only; never sent to
+   * the build. Defaults to 'runtime' when missing (legacy entries).
+   */
+  scope?: EnvVarScope;
+  createdAt: string;
+}
+
+export interface EnvVarListItem {
+  id: string;
+  key: string;
+  value: string;
+  scope: EnvVarScope;
+  createdAt: string;
+}
+
+export interface EnvVarListResponse {
+  vars: EnvVarListItem[];
+}
+
+/**
+ * Each var can be a plain string (scope defaults to 'runtime' for back-compat)
+ * or an explicit `{value, scope}` object.
+ */
+export interface EnvVarSetRequest {
+  vars: Record<string, string | { value: string; scope?: EnvVarScope }>;
+}
+
+export interface ApiError {
+  error: string;
+  message: string;
+}
+
+/**
+ * Returned alongside HTTP 403 when a PAT lacks the scope an endpoint requires.
+ * `held` is the PAT's own scope set so CI failures are debuggable without
+ * docs lookup — `curl` shows exactly what was missing vs. what was held.
+ */
+export interface InsufficientScopeError {
+  error: 'insufficient_scope';
+  /** The scope the endpoint needed. */
+  required: PatScope;
+  /** The scopes the requesting PAT actually held. */
+  held: PatScope[];
+}
+
+export interface ProjectListResponse {
+  projects: Project[];
+}
+
+/**
+ * Partial update for a project. All fields optional; only fields present are
+ * applied. Provider is intentionally not mutable — switching provider requires
+ * a new project (different webhook semantics + preview token scopes).
+ */
+export interface ProjectUpdateRequest {
+  name?: string;
+  framework?: string;
+  branch?: string;
+  repo?: string;
+  engine?: Engine;
+}
+
+export interface DeploymentListResponse {
+  deployments: Deployment[];
+  /**
+   * Cursor for the next page (the createdAt of the oldest item in this page),
+   * or null when no more pages. Pass as `?cursor=...` on the next request.
+   */
+  nextCursor: string | null;
+}
+
+export interface CreateDeploymentResponse {
+  deployment: Deployment;
+}
+
+export interface HealthResponse {
+  status: 'ok' | 'degraded';
+  components: Record<string, 'ok' | 'degraded'>;
+}
+
+/**
+ * Public operational config surfaced to the dashboard. Includes the TLS issuer
+ * (for the Custom Domains hint), the enabled OAuth providers (so the login
+ * page knows which sign-in buttons to render), and the dashboard URL (so the
+ * OAuth callback can redirect to the right place in dev/prod).
+ */
+export interface PublicConfigResponse {
+  tlsIssuer: string;
+  oauthProviders: OAuthProvider[];
+  dashboardUrl: string;
+}
+
+export interface LoginRequest {
+  password: string;
+}
+
+export interface LoginResponse {
+  token: string;
+}
+
+// ─── Multi-user / RBAC ──────────────────────────────────────────────────────
+
+/**
+ * A user identity. Created on first OAuth login. The `oauthProvider` +
+ * `oauthSubject` pair is unique (one user per provider-side identity).
+ * `username` is unique, derived from the provider profile, and renameable.
+ * `isAdmin` is a global instance-admin flag (separate from per-project
+ * ownership); looked up fresh per request — never embedded in the JWT — so
+ * demotions take effect immediately.
+ */
+export interface User {
+  id: string;
+  oauthProvider: OAuthProvider;
+  oauthSubject: string;
+  username: string;
+  displayName?: string;
+  email?: string;
+  avatarUrl?: string;
+  isAdmin: boolean;
+  /** When false, OAuth login finds the user but they cannot authenticate. */
+  active: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
+  /**
+   * AES-256-GCM blob (see apps/control-plane/src/crypto/aes.ts) of the GitHub
+   * access token issued by the "Import from GitHub" OAuth round-trip. Absent
+   * until the user opts in. NEVER returned by any API endpoint — write-only.
+   */
+  githubRepoAccessToken?: string;
+  /** ISO timestamp of the last githubRepoAccessToken write, for display. */
+  githubRepoTokenUpdatedAt?: string;
+}
+
+/**
+ * Repo from GET /api/github/repos. Trimmed projection of GitHub's
+ * /user/repos response — we keep only what the picker UI needs.
+ */
+export interface GitHubRepo {
+  id: number;
+  /** "owner/name" — GitHub's `full_name`. */
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  /** ISO timestamp from GitHub's `updated_at`. */
+  updatedAt: string;
+  description: string | null;
+  htmlUrl: string;
+}
+
+export interface GitHubRepoListResponse {
+  repos: GitHubRepo[];
+  /** ISO timestamp of the most recent githubRepoTokenUpdatedAt, or null. */
+  connectedAt: string | null;
+  /** 1-indexed page number returned by this response. */
+  page: number;
+  /** True when GitHub indicates another page of results is available. */
+  hasNextPage: boolean;
+}
+
+export interface UserListResponse {
+  users: User[];
+}
+
+/** Subset of User exposed via `/api/me` and embedded in other responses. */
+export interface CurrentUserResponse {
+  id: string;
+  username: string;
+  displayName?: string;
+  email?: string;
+  avatarUrl?: string;
+  oauthProvider: OAuthProvider;
+  isAdmin: boolean;
+}
+
+/**
+ * Scopes bound to a Personal Access Token. JWT-authed sessions (interactive
+ * OAuth login via the dashboard) bypass scope checks entirely — scopes only
+ * cap what a PAT can do, because PATs are the credentials that escape the
+ * user's browser into CI and scripts where they're more likely to leak.
+ *
+ * Flat model: no scope implies another. A CI bot that needs to trigger builds
+ * AND read status must be granted `['read', 'deploy']` explicitly.
+ *
+ *   read    — all GET endpoints (projects, deployments, members, audit log,
+ *             env-var keys, VCS token presence). Also gates the WS logs-stream.
+ *   deploy  — deployment lifecycle: create, cancel, retry, rollback.
+ *   write   — project-config mutations: project CRUD, env vars (GET and PUT —
+ *             values are sensitive), domains, VCS tokens, notifications,
+ *             webhook rotate, project members, invitation accept/decline.
+ *   admin   — user management (promote/demote, activate/deactivate). Still
+ *             requires the *user* to be an admin; the scope is a cap, not a
+ *             privilege grant.
+ */
+export type PatScope = 'read' | 'deploy' | 'write' | 'admin';
+
+/**
+ * A Personal Access Token (PAT) used by the CLI. The raw token (`wdp_<base64url>`)
+ * is returned to the user only at creation — the database stores a sha256 hash
+ * and an 8-char display prefix. Lookup at request time is by hash.
+ */
+export interface PersonalAccessToken {
+  id: string;
+  name: string;
+  /** First 8 chars of the raw token, for "is this the one I created on my laptop?" UI. */
+  prefix: string;
+  /** Scopes granted to this token. Old PATs without a stored scope set are
+   *  normalized on read to all four scopes (full access). */
+  scopes: PatScope[];
+  lastUsedAt?: string;
+  createdAt: string;
+  expiresAt?: string;
+}
+
+export interface PatListResponse {
+  tokens: PersonalAccessToken[];
+}
+
+export interface PatCreateRequest {
+  name: string;
+  expiresAt?: string;
+  /**
+   * Scopes to grant. Defaults to `['read']` server-side when omitted. Unknown
+   * values are rejected with 400; the server dedupes and ignores order.
+   */
+  scopes?: PatScope[];
+}
+
+/** Returned once at creation. The `token` field is the only place the raw value appears. */
+export interface PatCreateResponse {
+  token: PersonalAccessToken;
+  /** Raw `wdp_...` token — show once to the user, never persisted server-side. */
+  tokenValue: string;
+}
+
+/**
+ * Per-project role. Strict total order: viewer ⊂ collaborator ⊂ owner.
+ *   viewer       — read-only: all GET endpoints + WS logs-stream
+ *   collaborator — + deploy lifecycle + project config mutations
+ *   owner        — + member management + delete project
+ */
+export type ProjectMemberRole = 'owner' | 'collaborator' | 'viewer';
+
+export interface ProjectMember {
+  id: string;
+  projectId: string;
+  userId: string;
+  username: string;
+  displayName?: string;
+  avatarUrl?: string;
+  role: ProjectMemberRole;
+  addedBy: string;
+  createdAt: string;
+}
+
+export interface ProjectMemberListResponse {
+  members: ProjectMember[];
+}
+
+export interface ProjectMemberInviteRequest {
+  username: string;
+  role?: ProjectMemberRole;
+}
+
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'revoked';
+
+export interface Invitation {
+  id: string;
+  projectId: string;
+  projectName: string;
+  inviterUserId: string;
+  inviterUsername: string;
+  inviteeUsername: string;
+  role: ProjectMemberRole;
+  status: InvitationStatus;
+  createdAt: string;
+}
+
+export interface InvitationListResponse {
+  invitations: Invitation[];
+}
+
+// ─── Audit log ───────────────────────────────────────────────────────────────
+
+/**
+ * Audit log captures every meaningful mutation across the platform. This
+ * union is the closed set of action types — adding a new one is a deliberate
+ * schema change (the dashboard + CLI render and filter on these strings).
+ *
+ * Convention: `<category>.<verb>` in past-tense-ish form. Categories mirror
+ * the route files. Keep this list and the capture call sites in sync.
+ */
+export type AuditAction =
+  // auth
+  | 'auth.login'
+  | 'auth.logout'
+  | 'auth.claim_admin'
+  // user admin
+  | 'user.promote'
+  | 'user.demote'
+  | 'user.activate'
+  | 'user.deactivate'
+  // projects
+  | 'project.create'
+  | 'project.update'
+  | 'project.delete'
+  // deployments
+  | 'deployment.create'
+  | 'deployment.cancel'
+  | 'deployment.retry'
+  | 'deployment.rollback'
+  // members + invitations
+  | 'member.invite'
+  | 'member.accept'
+  | 'member.decline'
+  | 'member.role_change'
+  | 'member.remove'
+  // PATs
+  | 'pat.create'
+  | 'pat.revoke'
+  // domains
+  | 'domain.add'
+  | 'domain.verify'
+  | 'domain.remove'
+  // env vars
+  | 'env_var.set'
+  // webhooks
+  | 'webhook.rotate_secret'
+  // vcs tokens
+  | 'vcs_token.set'
+  | 'vcs_token.unset'
+  // notifications
+  | 'notification.set'
+  | 'notification.clear'
+  // github integration
+  | 'github.connect_repos'
+  | 'github.disconnect_repos';
+
+/**
+ * A single audit event. `actorUserId` is null for unauthenticated (rare —
+ * only legacy login before OAuth) or system events (pollers — currently none
+ * since the resumeInflightDeployments + cert-issuance flows don't call
+ * logAuditEvent). `actorUsername` is a snapshot so renames don't rewrite
+ * history.
+ *
+ * `metadata` is opaque: route-specific freeform details. Examples:
+ *   auth.login            → { provider: 'github' }
+ *   project.update        → { fieldsChanged: ['name', 'branch'] }
+ *   member.role_change    → { from: 'collaborator', to: 'owner' }
+ *   pat.create            → { name: 'laptop-cli', prefix: 'wdp_abc1…' }
+ */
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  actorUserId: string | null;
+  actorUsername: string | null;
+  action: AuditAction;
+  projectId?: string;
+  targetUserId?: string;
+  targetResourceId?: string;
+  metadata?: Record<string, unknown>;
+  ipAddress?: string;
+}
+
+export interface AuditLogListResponse {
+  events: AuditEvent[];
+  /** Cursor for the next page (oldest timestamp in this page), or null. */
+  nextCursor: string | null;
+}
+
+/**
+ * Query string for GET /api/audit-log. All optional; server enforces
+ * visibility (non-admins only see events they caused or that touched a
+ * project they can see). `action` is a substring match (e.g. "project."
+ * matches all project.* actions).
+ */
+export interface AuditLogQuery {
+  projectId?: string;
+  actorUserId?: string;
+  action?: string;
+  limit?: number;
+  cursor?: string;
+}

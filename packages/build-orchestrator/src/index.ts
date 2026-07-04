@@ -1,0 +1,120 @@
+import { createJob } from '@web-deploy/k8s-client';
+import { getDockerfile, supportedFrameworks } from './frameworks/index.ts';
+import { createBuildJobManifest } from './job-manifest.ts';
+import type { Engine, GitProvider, ProjectSourceKind } from '@web-deploy/shared-types';
+
+const HARBOR_HOST = process.env.HARBOR_HOST ?? 'harbor-core.harbor.svc.cluster.local:80';
+const HARBOR_PROJECT = process.env.HARBOR_PROJECT ?? 'web-deploy';
+const BUILD_NAMESPACE = process.env.BUILD_NAMESPACE ?? 'web-deploy-build';
+
+export interface StartBuildInput {
+  deploymentId: string;
+  projectId: string;
+  /**
+   * Framework name. Empty string / 'auto' (the server's default for new
+   * projects) routes through the universal engine-based Dockerfile. Legacy
+   * names (static, vite, elit, next) still resolve to their hand-written
+   * Dockerfiles for back-compat with projects created before the
+   * engine-as-primary-axis change.
+   */
+  framework: string;
+  /**
+   * Where the source comes from. 'git' (default) clones via the
+   * `gitSource` field; 'zip' HTTP-GETs the file at `zipUrl` and unzips
+   * into the workspace. The kaniko job's init container branches on this.
+   */
+  sourceKind?: ProjectSourceKind;
+  /** Required when sourceKind='git'. Ignored when sourceKind='zip'. */
+  gitSource?: { provider: GitProvider; repo: string; branch: string };
+  /** Required when sourceKind='zip'. HTTP URL the init container downloads. */
+  zipUrl?: string;
+  /**
+   * JS/TS runtime engine. The PRIMARY axis for new projects — every
+   * framework='auto' build picks base image + install/build/start commands
+   * from this. Legacy named frameworks (static/vite/elit) ignore it; next
+   * still uses it to pick node/bun/deno variants. Defaults to 'node'.
+   */
+  engine?: Engine;
+  /** Optional commit sha to pin the checkout (git source only). Used for PR previews. */
+  gitSha?: string;
+  /**
+   * Build-scoped env vars (already decrypted by the control plane). These are
+   * injected as kaniko --build-arg flags AND have ARG declarations appended
+   * after each FROM in the framework Dockerfile, so they're available to any
+   * RUN command (npm install, npm run build, etc). ARG-only (no ENV) keeps
+   * them out of the final image's environment — runtime pods never see them.
+   */
+  buildEnvVars?: Record<string, string>;
+}
+
+export interface StartBuildResult {
+  jobName: string;
+  imageTag: string;
+}
+
+export function listSupportedFrameworks(): string[] {
+  return supportedFrameworks();
+}
+
+function gitRepoUrl(provider: GitProvider, repo: string): string {
+  return provider === 'gitlab'
+    ? `https://gitlab.com/${repo}.git`
+    : `https://github.com/${repo}.git`;
+}
+
+/**
+ * Inject ARG declarations for build-scoped vars after each `FROM` line in the
+ * framework Dockerfile. ARG (not ENV) is the right primitive: the value
+ * reaches RUN commands during build but is NOT persisted into the final
+ * image's environment. Using ENV here would leak the secret to the runtime
+ * pod via /proc/1/environ, defeating the entire point of "build-only".
+ *
+ * Stage-scoped ARG (declared after FROM) is the standard pattern and works
+ * for multi-stage builds — each stage that needs the value re-declares it.
+ */
+function injectBuildArgs(dockerfile: string, vars: Record<string, string>): string {
+  const keys = Object.keys(vars);
+  if (keys.length === 0) return dockerfile;
+  const declarations =
+    '\n' + keys.map((k) => `ARG ${k}`).join('\n') + '\n';
+  return dockerfile.replace(/^(FROM[^\n]*)/gm, `$1${declarations}`);
+}
+
+export async function startBuild(input: StartBuildInput): Promise<StartBuildResult> {
+  const engine = input.engine ?? 'node';
+  const sourceKind: ProjectSourceKind = input.sourceKind ?? 'git';
+  const baseDockerfile = getDockerfile(input.framework, engine);
+  if (!baseDockerfile) {
+    throw new Error(`Unsupported framework: ${input.framework}`);
+  }
+  const buildEnvVars = input.buildEnvVars ?? {};
+  const dockerfile = injectBuildArgs(baseDockerfile, buildEnvVars);
+
+  const imageTag = `${HARBOR_HOST}/${HARBOR_PROJECT}/${input.projectId}:${input.deploymentId}`;
+  const jobName = `build-${input.deploymentId}`;
+
+  // git source needs the resolved repo URL; zip source uses input.zipUrl
+  // verbatim (it's already a fully-formed HTTP URL the kaniko init
+  // container can fetch directly).
+  const gitRepo = input.gitSource
+    ? gitRepoUrl(input.gitSource.provider, input.gitSource.repo)
+    : undefined;
+
+  const job = createBuildJobManifest({
+    jobName,
+    namespace: BUILD_NAMESPACE,
+    sourceKind,
+    gitRepo,
+    gitBranch: input.gitSource?.branch,
+    gitSha: input.gitSha,
+    zipUrl: input.zipUrl,
+    dockerfile,
+    imageTag,
+    harborHost: HARBOR_HOST,
+    buildEnvVars,
+  });
+
+  await createJob(BUILD_NAMESPACE, job);
+
+  return { jobName, imageTag };
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@web-deploy/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@web-deploy/shared-types": "*"
+  }
+}

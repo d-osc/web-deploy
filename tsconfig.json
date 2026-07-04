@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@web-deploy/shared-types": ["./packages/shared-types/src/index.ts"],
+      "@web-deploy/shared-types/*": ["./packages/shared-types/src/*"],
+      "@web-deploy/k8s-client": ["./packages/k8s-client/src/index.ts"],
+      "@web-deploy/build-orchestrator": ["./packages/build-orchestrator/src/index.ts"],
+      "@web-deploy/dashboard": ["./apps/dashboard/src/main.ts"],
+      "@web-deploy/control-plane": ["./apps/control-plane/src/server.ts"]
+    }
+  },
+  "include": [
+    "apps/**/src/**/*",
+    "packages/**/src/**/*",
+    "elit.config.ts"
+  ]
+}

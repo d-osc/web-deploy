@@ -1,0 +1,1057 @@
+import { CreateStyle } from 'elit/style';
+
+export function injectStyles() {
+  const css = new CreateStyle();
+  css.addTag('body', {
+    margin: 0,
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+    color: '#1a1a1a',
+    background: '#fafafa',
+  });
+  css.addTag('a', { color: '#0066cc', textDecoration: 'none' });
+  css.addTag('a:hover', { textDecoration: 'underline' });
+  css.addTag('button', { fontFamily: 'inherit', cursor: 'pointer' });
+  css.addTag('input, select', { fontFamily: 'inherit', fontSize: '14px' });
+
+  css.addClass('header', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '16px 24px',
+    borderBottom: '1px solid #e5e5e5',
+    background: '#fff',
+  });
+  css.addClass('header__brand', { fontSize: '18px', fontWeight: 600, margin: 0 });
+  css.addClass('header__nav', { display: 'flex', gap: '16px', alignItems: 'center' });
+  css.addClass('header__signout', {
+    background: 'none',
+    border: '1px solid #e5e5e5',
+    padding: '6px 12px',
+    borderRadius: '6px',
+    fontSize: '13px',
+    color: '#666',
+  });
+
+  css.addClass('home', { padding: '48px 24px', maxWidth: '720px', margin: '0 auto' });
+  css.addClass('home__title', { fontSize: '32px', margin: '0 0 8px' });
+  css.addClass('home__subtitle', { fontSize: '16px', color: '#666', margin: '0 0 24px' });
+  css.addClass('home__status', {
+    padding: '16px',
+    background: '#fff',
+    borderRadius: '8px',
+    border: '1px solid #e5e5e5',
+  });
+  css.addClass('home__cta', { marginTop: '24px' });
+
+  css.addClass('container', { padding: '32px 24px', maxWidth: '960px', margin: '0 auto' });
+  css.addClass('container--narrow', { maxWidth: '560px' });
+  css.addClass('page__header', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: '24px',
+  });
+  css.addClass('page__title', { fontSize: '24px', margin: 0 });
+
+  css.addClass('btn', {
+    padding: '8px 16px',
+    borderRadius: '6px',
+    border: '1px solid #d5d5d5',
+    background: '#fff',
+    fontSize: '14px',
+    color: '#1a1a1a',
+  });
+  css.addPseudoClass('hover', { background: '#f0f0f0' }, '.btn');
+  css.addClass('btn--primary', {
+    background: '#0066cc',
+    borderColor: '#0066cc',
+    color: '#fff',
+  });
+  css.addPseudoClass('hover', { background: '#0055aa' }, '.btn--primary');
+  css.addPseudoClass('disabled', { opacity: 0.6, cursor: 'not-allowed' }, '.btn');
+
+  css.addClass('muted', { color: '#666', fontSize: '14px' });
+
+  css.addClass('form', { display: 'flex', flexDirection: 'column', gap: '16px' });
+  css.addClass('form__field', { display: 'flex', flexDirection: 'column', gap: '6px' });
+  css.addClass('form__field label', { fontSize: '13px', fontWeight: 500, color: '#444' });
+  css.addTag('label', { fontSize: '13px', fontWeight: 500, color: '#444' });
+  css.addTag('input, select', {
+    padding: '8px 12px',
+    border: '1px solid #d5d5d5',
+    borderRadius: '6px',
+    background: '#fff',
+  });
+  css.addClass('form__error', {
+    color: '#cc0033',
+    fontSize: '13px',
+    background: '#fff0f3',
+    padding: '8px 12px',
+    borderRadius: '6px',
+    margin: 0,
+  });
+
+  css.addClass('auth', {
+    minHeight: 'calc(100vh - 100px)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '24px',
+  });
+  css.addClass('auth__card', {
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '12px',
+    padding: '32px',
+    width: '100%',
+    maxWidth: '360px',
+  });
+  css.addClass('auth__title', { fontSize: '22px', margin: '0 0 4px', textAlign: 'center' });
+  css.addClass('auth__subtitle', {
+    fontSize: '13px',
+    color: '#666',
+    margin: '0 0 20px',
+    textAlign: 'center',
+  });
+  css.addClass('auth__form', { display: 'flex', flexDirection: 'column', gap: '12px' });
+  css.addClass('auth__form input', { padding: '10px 12px' });
+
+  css.addClass('project-list', { display: 'flex', flexDirection: 'column', gap: '12px' });
+  css.addClass('project-card', {
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '8px',
+    padding: '16px',
+    cursor: 'pointer',
+  });
+  css.addPseudoClass('hover', { borderColor: '#0066cc' }, '.project-card');
+  css.addClass('project-card__name', { fontSize: '15px', fontWeight: 600, marginBottom: '4px' });
+  css.addClass('project-card__meta', { fontSize: '13px', color: '#666' });
+
+  css.addClass('detail', {
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '8px',
+    padding: '20px',
+    marginBottom: '24px',
+  });
+  css.addClass('detail__row', {
+    display: 'flex',
+    padding: '8px 0',
+    borderBottom: '1px solid #f0f0f0',
+    fontSize: '14px',
+  });
+  css.addClass('detail__label', { width: '120px', color: '#666', flexShrink: 0 });
+  css.addClass('detail__value', { color: '#1a1a1a', wordBreak: 'break-all' });
+  css.addClass('detail__section', { marginTop: '24px' });
+  css.addClass('detail__heading', { fontSize: '16px', margin: '0 0 8px' });
+
+  css.addClass('page__header--compact', { marginBottom: '12px' });
+  css.addPseudoClass('hover', { background: '#f0f0f0' }, '.page__header--compact .btn');
+
+  css.addClass('envvars', { display: 'flex', flexDirection: 'column', gap: '8px' });
+  css.addClass('envvar__row', {
+    display: 'flex',
+    gap: '6px',
+    alignItems: 'center',
+  });
+  css.addClass('envvar__row--build', {
+    background: '#fffaf0',
+    border: '1px solid #ffd97a',
+    borderRadius: '6px',
+    padding: '4px',
+  });
+  css.addClass('envvar__scope-toggle', {
+    display: 'inline-flex',
+    border: '1px solid #d5d5d5',
+    borderRadius: '6px',
+    overflow: 'hidden',
+  });
+  css.addClass('envvar__scope', {
+    padding: '4px 10px',
+    fontSize: '12px',
+    background: '#fff',
+    border: 'none',
+    cursor: 'pointer',
+    color: '#555',
+  });
+  css.addClass('envvar__scope--active', {
+    background: '#0066cc',
+    color: '#fff',
+    fontWeight: 500,
+  });
+  css.addClass('envvar__input', {
+    padding: '6px 10px',
+    border: '1px solid #d5d5d5',
+    borderRadius: '6px',
+    fontSize: '13px',
+    background: '#fff',
+  });
+  css.addClass('envvar__key', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    width: '180px',
+    flexShrink: 0,
+  });
+  css.addClass('envvar__value', { flex: 1, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' });
+  css.addClass('envvar__remove', { color: '#cc0033', borderColor: '#e5b8c3' });
+  css.addPseudoClass('hover', { background: '#fff0f3', borderColor: '#cc0033' }, '.envvar__remove');
+  css.addClass('envvar__actions', { marginTop: '12px' });
+  css.addClass('envvar__success', {
+    color: '#155724',
+    fontSize: '13px',
+    background: '#d4edda',
+    padding: '8px 12px',
+    borderRadius: '6px',
+    margin: '8px 0 0',
+  });
+
+  css.addClass('webhook__card', {
+    border: '1px solid #e5e7eb',
+    borderRadius: '8px',
+    padding: '12px',
+    marginTop: '8px',
+    background: '#fafafa',
+  });
+  css.addClass('webhook__field', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    padding: '6px 0',
+    flexWrap: 'wrap',
+  });
+  css.addClass('webhook__label', {
+    width: '120px',
+    color: '#6b7280',
+    fontSize: '13px',
+    flexShrink: 0,
+  });
+  css.addClass('webhook__value', {
+    flex: 1,
+    minWidth: '200px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('webhook__value--mono', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '13px',
+    wordBreak: 'break-all',
+  });
+
+  css.addClass('domain__list', { display: 'flex', flexDirection: 'column', gap: '8px' });
+  css.addClass('domain__issuer-hint', {
+    fontSize: '11px',
+    color: '#666',
+    fontFamily: 'ui-monospace, monospace',
+    background: '#f5f5f5',
+    padding: '2px 8px',
+    borderRadius: '4px',
+    border: '1px solid #e5e5e5',
+  });
+  css.addClass('domain__row', {
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    padding: '10px 12px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+  });
+  css.addClass('domain__header', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
+  });
+  css.addClass('domain__hostname', { fontWeight: 600, fontFamily: 'ui-monospace, monospace', fontSize: '13px' });
+  css.addClass('domain__badges', { display: 'flex', gap: '6px', alignItems: 'center' });
+  css.addClass('domain__add', { display: 'flex', gap: '8px', marginTop: '8px' });
+  css.addClass('domain__input--flex', { flex: 1 });
+  css.addClass('domain__verify-hint', {
+    background: '#f5f5f5',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    padding: '8px 10px',
+    fontSize: '12px',
+    fontFamily: 'ui-monospace, monospace',
+    color: '#555',
+    wordBreak: 'break-all',
+  });
+  css.addClass('domain__error', { color: '#cc0033', fontSize: '12px' });
+  css.addClass('domain__status', { fontSize: '11px', padding: '2px 8px', borderRadius: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' });
+  css.addClass('domain__status--pending', { background: '#fff3cd', color: '#856404' });
+  css.addClass('domain__status--verified', { background: '#d4edda', color: '#155724' });
+  css.addClass('domain__status--failed', { background: '#f8d7da', color: '#721c24' });
+  css.addClass('domain__status--ready', { background: '#d1ecf1', color: '#0c5460' });
+
+  css.addClass('deployment-list', { display: 'flex', flexDirection: 'column', gap: '8px' });
+  css.addClass('deployment-card', {
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    padding: '12px',
+  });
+  css.addClass('deployment-card__row', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    marginBottom: '4px',
+  });
+  css.addClass('deployment-card__meta', { fontSize: '12px', color: '#666' });
+  css.addClass('deployment-card__image', {
+    fontFamily: 'ui-monospace, monospace',
+    fontSize: '12px',
+    color: '#444',
+    wordBreak: 'break-all',
+  });
+  css.addClass('deployment-card__url', {
+    display: 'inline-block',
+    marginTop: '6px',
+    padding: '4px 10px',
+    fontSize: '12px',
+    background: '#eef5ff',
+    border: '1px solid #cfe8ff',
+    borderRadius: '4px',
+    color: '#084298',
+    textDecoration: 'none',
+  });
+  css.addPseudoClass('hover', { background: '#d9eaff' }, '.deployment-card__url');
+  css.addClass('deployment-card__error', {
+    marginTop: '6px',
+    fontSize: '12px',
+    color: '#cc0033',
+    background: '#fff0f3',
+    padding: '6px 8px',
+    borderRadius: '4px',
+  });
+
+  css.addClass('status', {
+    display: 'inline-block',
+    padding: '2px 8px',
+    borderRadius: '12px',
+    fontSize: '11px',
+    fontWeight: 600,
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+  });
+  css.addClass('logs', {
+    display: 'flex',
+    flexDirection: 'column',
+    height: 'calc(100vh - 160px)',
+    minHeight: '400px',
+  });
+  css.addClass('logs__header', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: '12px',
+    flexShrink: 0,
+  });
+  css.addClass('logs__title', { fontSize: '16px', margin: 0 });
+  css.addClass('logs__meta', {
+    fontSize: '12px',
+    color: '#666',
+    fontFamily: 'ui-monospace, monospace',
+  });
+  css.addClass('logs__viewport', {
+    flex: 1,
+    background: '#0c0c0c',
+    color: '#e5e5e5',
+    borderRadius: '8px',
+    padding: '12px',
+    overflowY: 'auto',
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '12px',
+    lineHeight: '1.5',
+    border: '1px solid #1f1f1f',
+  });
+  css.addClass('logs__line', {
+    whiteSpace: 'pre-wrap',
+    wordBreak: 'break-word',
+  });
+  css.addClass('logs__line--error', { color: '#ff6b6b' });
+  css.addClass('logs__line--meta', { color: '#7a7a7a', fontStyle: 'italic' });
+  css.addClass('logs__indicator', {
+    display: 'inline-block',
+    width: '8px',
+    height: '8px',
+    borderRadius: '50%',
+    marginRight: '8px',
+    background: '#999',
+    verticalAlign: 'middle',
+  });
+  css.addClass('logs__indicator--live', { background: '#3fb950', animation: 'pulse 1.6s infinite' });
+  css.addClass('logs__indicator--ended', { background: '#666' });
+  css.addClass('logs__indicator--error', { background: '#d73a49' });
+  css.keyframe('pulse', {
+    '0%': { opacity: 1 },
+    '50%': { opacity: 0.35 },
+    '100%': { opacity: 1 },
+  });
+  css.addClass('status--queued', { background: '#e5e5e5', color: '#555' });
+  css.addClass('status--building', {
+    background: '#fff3cd',
+    color: '#856404',
+  });
+  css.addClass('status--deploying', {
+    background: '#cfe8ff',
+    color: '#084298',
+  });
+  css.addClass('status--ready', { background: '#d4edda', color: '#155724' });
+  css.addClass('status--failed', { background: '#f8d7da', color: '#721c24' });
+  css.addClass('status--destroyed', { background: '#e0e0e0', color: '#666' });
+  css.addClass('deployment-card--preview', {
+    borderLeft: '3px solid #8957e5',
+  });
+  css.addClass('deployment-card__pr-badge', {
+    display: 'inline-block',
+    padding: '2px 6px',
+    fontSize: '11px',
+    fontWeight: '600',
+    background: '#8957e5',
+    color: '#fff',
+    borderRadius: '3px',
+    marginRight: '6px',
+  });
+  css.addClass('vcs-token', {
+    background: '#fafafa',
+    border: '1px solid #e0e0e0',
+    borderRadius: '4px',
+    padding: '12px',
+  });
+  css.addClass('vcs-token__row', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('vcs-token__status', {
+    fontSize: '13px',
+    color: '#555',
+  });
+  css.addClass('vcs-token__status--ok', { color: '#155724' });
+  css.addClass('vcs-token__input', {
+    flex: '1',
+    minWidth: '240px',
+    padding: '8px',
+    border: '1px solid #ccc',
+    borderRadius: '4px',
+    fontFamily: 'ui-monospace, Menlo, monospace',
+    fontSize: '13px',
+  });
+
+  css.addClass('notify', {
+    background: '#fafafa',
+    border: '1px solid #e0e0e0',
+    borderRadius: '4px',
+    padding: '12px',
+  });
+  css.addClass('notify__summary', { fontSize: '13px', color: '#555', marginBottom: '8px' });
+  css.addClass('notify__row', {
+    display: 'flex',
+    gap: '8px',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  });
+  css.addClass('notify__input', {
+    flex: '1',
+    minWidth: '220px',
+    padding: '8px',
+    border: '1px solid #ccc',
+    borderRadius: '4px',
+    fontFamily: 'ui-monospace, Menlo, monospace',
+    fontSize: '12px',
+  });
+
+  css.addClass('settings', {
+    background: '#fafafa',
+    border: '1px solid #e0e0e0',
+    borderRadius: '4px',
+    padding: '12px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  });
+  css.addClass('settings__row', {
+    display: 'flex',
+    gap: '8px',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  });
+  css.addClass('settings__input', {
+    padding: '8px',
+    border: '1px solid #ccc',
+    borderRadius: '4px',
+    fontSize: '14px',
+  });
+  css.addClass('settings__input--name', { flex: '1', minWidth: '180px' });
+  css.addClass('settings__input--framework', { flex: '0 0 140px' });
+  css.addClass('settings__input--repo', {
+    flex: '2',
+    minWidth: '220px',
+    fontFamily: 'ui-monospace, Menlo, monospace',
+    fontSize: '12px',
+  });
+  css.addClass('settings__input--branch', {
+    flex: '0 0 160px',
+    fontFamily: 'ui-monospace, Menlo, monospace',
+    fontSize: '12px',
+  });
+
+  // ─── Multi-user / RBAC additions ──────────────────────────────────────────
+
+  css.addClass('btn--sm', { padding: '4px 10px', fontSize: '12px' });
+
+  css.addClass('panel', {
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '8px',
+    padding: '20px',
+    marginBottom: '24px',
+  });
+  css.addClass('panel__title', { fontSize: '16px', margin: '0 0 12px' });
+
+  // Generic badges / avatars
+  css.addClass('badge', {
+    display: 'inline-block',
+    padding: '2px 8px',
+    fontSize: '11px',
+    fontWeight: 600,
+    borderRadius: '10px',
+    background: '#e5e5e5',
+    color: '#555',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+  });
+  css.addClass('badge--admin', { background: '#fff3cd', color: '#856404' });
+  css.addClass('badge--ok', { background: '#d4edda', color: '#155724' });
+  css.addClass('badge--muted', { background: '#e5e5e5', color: '#666' });
+
+  css.addClass('avatar', {
+    borderRadius: '50%',
+    verticalAlign: 'middle',
+  });
+  css.addClass('avatar--sm', { width: '20px', height: '20px' });
+
+  // Auth page — OAuth provider buttons
+  css.addClass('auth__provider', { marginBottom: '12px', textAlign: 'center' });
+  css.addClass('auth__provider-btn', { width: '100%', padding: '10px 16px' });
+  css.addClass('auth__provider-btn--github', { background: '#24292e', borderColor: '#24292e', color: '#fff' });
+  css.addClass('auth__provider-btn--google', { background: '#fff', borderColor: '#dadce0', color: '#3c4043' });
+  css.addClass('auth__provider-hint', {
+    fontSize: '11px',
+    color: '#888',
+    margin: '4px 0 0',
+  });
+  css.addClass('auth__loading', { fontSize: '13px', color: '#666', textAlign: 'center' });
+  css.addClass('auth__footer', {
+    marginTop: '16px',
+    fontSize: '11px',
+    color: '#999',
+    textAlign: 'center',
+  });
+
+  // Header — signed-in user block
+  css.addClass('header__user', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+  });
+  css.addClass('header__user--pending', { color: '#999', fontSize: '13px' });
+  css.addClass('header__username', { fontSize: '13px', fontWeight: 500 });
+
+  css.addClass('form__success', {
+    color: '#155724',
+    fontSize: '13px',
+    background: '#d4edda',
+    padding: '8px 12px',
+    borderRadius: '6px',
+    margin: '0',
+  });
+
+  // Settings — invitations list
+  css.addClass('invite-list', { listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' });
+  css.addClass('invite-item', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    padding: '10px 12px',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    background: '#fafafa',
+  });
+  css.addClass('invite-item__actions', { display: 'flex', gap: '6px' });
+
+  // Settings — PAT list
+  css.addClass('pat-list', { listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'flex', flexDirection: 'column', gap: '6px' });
+  css.addClass('pat-item', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    padding: '8px 12px',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    fontSize: '13px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('pat-item__meta', { flex: '1', minWidth: '200px' });
+  css.addClass('pat-item__scopes', {
+    display: 'flex',
+    gap: '4px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('pat-scope-badge', {
+    display: 'inline-block',
+    padding: '1px 8px',
+    borderRadius: '10px',
+    fontSize: '11px',
+    fontWeight: 600,
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    border: '1px solid transparent',
+    whiteSpace: 'nowrap',
+  });
+  // Color per scope — distinct enough to scan a token's reach at a glance.
+  // read is muted (everyone has it); deploy is blue; write is amber; admin is red.
+  css.addClass('pat-scope-badge--read', {
+    background: '#f0f0f0',
+    color: '#666',
+    borderColor: '#e0e0e0',
+  });
+  css.addClass('pat-scope-badge--deploy', {
+    background: '#eef4ff',
+    color: '#1e40af',
+    borderColor: '#bcd2ff',
+  });
+  css.addClass('pat-scope-badge--write', {
+    background: '#fff7e6',
+    color: '#92400e',
+    borderColor: '#ffd591',
+  });
+  css.addClass('pat-scope-badge--admin', {
+    background: '#fef2f2',
+    color: '#991b1b',
+    borderColor: '#fecaca',
+  });
+  css.addClass('pat-created', {
+    background: '#fffaf0',
+    border: '1px solid #ffd97a',
+    borderRadius: '6px',
+    padding: '12px',
+    marginBottom: '12px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    alignItems: 'flex-start',
+  });
+  css.addClass('pat-created__value', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '13px',
+    background: '#fff',
+    padding: '6px 10px',
+    borderRadius: '4px',
+    border: '1px solid #e5e5e5',
+    wordBreak: 'break-all',
+    width: '100%',
+    boxSizing: 'border-box',
+  });
+  css.addClass('pat-form', {
+    marginTop: '16px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    alignItems: 'stretch',
+  });
+  css.addClass('pat-form input[type="text"]', {
+    flex: '1',
+    minWidth: '200px',
+  });
+  css.addClass('pat-scopes', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    padding: '10px 12px',
+    background: '#fafafa',
+    border: '1px solid #eee',
+    borderRadius: '6px',
+  });
+  css.addClass('pat-scopes__label', {
+    margin: '0',
+    fontSize: '12px',
+    color: '#666',
+    fontWeight: 600,
+  });
+  css.addClass('pat-presets', {
+    display: 'flex',
+    gap: '6px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('pat-scopes__checks', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    marginTop: '4px',
+  });
+  css.addClass('pat-scope-check', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '6px',
+    fontSize: '12px',
+    color: '#444',
+    cursor: 'pointer',
+  });
+
+  css.addClass('claim-form', {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    marginTop: '8px',
+  });
+
+  // Users — admin table
+  css.addClass('users-table', { width: '100%', borderCollapse: 'collapse', fontSize: '13px' });
+  css.addClass('users-table th', {
+    padding: '8px 12px',
+    textAlign: 'left',
+    borderBottom: '1px solid #e0e0e0',
+    fontSize: '12px',
+    textTransform: 'uppercase',
+    color: '#666',
+  });
+  css.addClass('users-table td', {
+    padding: '8px 12px',
+    borderBottom: '1px solid #f0f0f0',
+    verticalAlign: 'middle',
+  });
+  css.addClass('users-table__identity', { display: 'flex', alignItems: 'center', gap: '8px' });
+  css.addClass('users-table__actions', { display: 'flex', gap: '6px' });
+
+  // Project members (used by Members tab via ProjectMembers component)
+  css.addClass('member-list', { listStyle: 'none', padding: 0, margin: '12px 0', display: 'flex', flexDirection: 'column', gap: '6px' });
+  css.addClass('member-item', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    padding: '8px 12px',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    fontSize: '13px',
+  });
+  css.addClass('member-item__identity', { display: 'flex', alignItems: 'center', gap: '6px', flex: 1 });
+  css.addClass('member-item__role', { padding: '4px 8px', fontSize: '12px' });
+  css.addClass('invite-form', {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    marginTop: '12px',
+  });
+  css.addClass('invite-form__role', { padding: '8px 10px', fontSize: '13px' });
+  css.addClass('invite-form input', { flex: '1', minWidth: '180px' });
+
+  // ─── Audit log page ───────────────────────────────────────────────────────
+  css.addClass('audit-filters', {
+    display: 'flex',
+    gap: '12px',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    marginBottom: '20px',
+    padding: '12px 16px',
+    background: '#fff',
+    border: '1px solid #e5e5e5',
+    borderRadius: '8px',
+  });
+  css.addClass('audit-filters__label', {
+    fontSize: '12px',
+    color: '#666',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    marginBottom: '4px',
+    display: 'block',
+  });
+  css.addClass('audit-filters__apply', { flexShrink: 0 });
+
+  css.addClass('audit-table', { width: '100%', borderCollapse: 'collapse', fontSize: '13px' });
+  css.addClass('audit-table th', {
+    padding: '8px 12px',
+    textAlign: 'left',
+    borderBottom: '1px solid #e0e0e0',
+    fontSize: '12px',
+    textTransform: 'uppercase',
+    color: '#666',
+  });
+  css.addClass('audit-table td', {
+    padding: '8px 12px',
+    borderBottom: '1px solid #f0f0f0',
+    verticalAlign: 'middle',
+  });
+  css.addClass('audit-cell__time', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '12px',
+    color: '#444',
+    whiteSpace: 'nowrap',
+  });
+  css.addClass('audit-cell__ip', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '11px',
+    color: '#666',
+  });
+  css.addClass('audit-target', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '12px',
+  });
+
+  // Action badges — color tinted by category so the eye can scan the table.
+  css.addClass('action-badge', {
+    display: 'inline-block',
+    padding: '2px 8px',
+    fontSize: '11px',
+    fontWeight: 600,
+    borderRadius: '10px',
+    background: '#e5e5e5',
+    color: '#555',
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    whiteSpace: 'nowrap',
+  });
+  css.addClass('action-badge--create', { background: '#d4edda', color: '#155724' });
+  css.addClass('action-badge--destructive', { background: '#f8d7da', color: '#721c24' });
+  css.addClass('action-badge--muted', { background: '#e5e5e5', color: '#666' });
+
+  css.addClass('audit-loadmore', {
+    marginTop: '16px',
+    textAlign: 'center',
+  });
+
+  // Project shell — sidebar + content layout used by every project tab page.
+  // The shell stays mounted across tab switches so the sidebar doesn't
+  // flicker; only the .project-content slot re-renders.
+  css.addClass('project-shell', {
+    display: 'flex',
+    gap: '32px',
+    maxWidth: '1200px',
+    margin: '0 auto',
+    padding: '24px',
+    alignItems: 'flex-start',
+  });
+  css.addClass('project-sidebar', {
+    width: '220px',
+    flexShrink: 0,
+    position: 'sticky',
+    top: '24px',
+  });
+  css.addClass('project-sidebar__header', {
+    fontSize: '14px',
+    fontWeight: 600,
+    padding: '8px 12px',
+    borderBottom: '1px solid #e5e5e5',
+    marginBottom: '12px',
+    wordBreak: 'break-word',
+  });
+  css.addClass('project-sidebar__nav', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+  });
+  css.addClass('project-sidebar__link', {
+    display: 'block',
+    padding: '8px 12px',
+    borderRadius: '6px',
+    color: '#444',
+    fontSize: '14px',
+    textDecoration: 'none',
+  });
+  css.addPseudoClass('hover', { background: '#f0f0f0', textDecoration: 'none' }, '.project-sidebar__link');
+  css.addClass('project-sidebar__link--active', {
+    background: '#e6f0ff',
+    color: '#0066cc',
+    fontWeight: 500,
+  });
+  // flex:1 with min-width:0 so long pre blocks / URLs inside any tab don't
+  // blow out the layout (pre uses overflow:auto which needs a bounded width).
+  css.addClass('project-content', {
+    flex: 1,
+    minWidth: 0,
+  });
+
+  // ── New project page: Import-from-GitHub tab + Manual tab ──────────────
+  css.addClass('create-tabs', {
+    display: 'flex',
+    gap: '4px',
+    borderBottom: '1px solid #e5e5e5',
+    marginBottom: '20px',
+  });
+  css.addClass('create-tabs__tab', {
+    padding: '10px 16px',
+    background: 'transparent',
+    border: 'none',
+    borderBottom: '2px solid transparent',
+    color: '#666',
+    fontSize: '14px',
+    cursor: 'pointer',
+    marginBottom: '-1px',
+  });
+  css.addPseudoClass('hover', { color: '#0066cc' }, '.create-tabs__tab');
+  css.addClass('create-tabs__tab--active', {
+    color: '#0066cc',
+    borderBottom: '2px solid #0066cc',
+    fontWeight: 500,
+  });
+
+  // GitHub repo picker
+  css.addClass('repo-picker', {
+    marginTop: '16px',
+  });
+  css.addClass('repo-picker__search', {
+    width: '100%',
+    padding: '10px 12px',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    fontSize: '14px',
+    marginBottom: '8px',
+    boxSizing: 'border-box',
+  });
+  css.addClass('repo-picker__count', {
+    fontSize: '12px',
+    margin: '0',
+  });
+  // Flex row holding the "N of M repos · connected YYYY-MM-DD" text on the
+  // left and the Disconnect button on the right. The bottom margin that
+  // used to live on __count moves here so search→list spacing stays the
+  // same.
+  css.addClass('repo-picker__meta-row', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    margin: '0 0 12px 0',
+  });
+  // Visually subdued — Disconnect is a real action but shouldn't compete
+  // with the primary "Create project" button below. Red text on hover
+  // hints at the destructive nature without making it look like a delete.
+  css.addClass('repo-picker__disconnect', {
+    color: '#666',
+    background: 'transparent',
+    border: '1px solid #ddd',
+    fontWeight: 'normal',
+  });
+  css.addPseudoClass(
+    'hover',
+    { color: '#c00', borderColor: '#c00' },
+    '.repo-picker__disconnect'
+  );
+  css.addClass('repo-picker__list', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    maxHeight: '480px',
+    overflowY: 'auto',
+    border: '1px solid #f0f0f0',
+    borderRadius: '6px',
+    padding: '8px',
+  });
+  css.addClass('repo-picker__connect', {
+    padding: '24px',
+    border: '1px dashed #ccc',
+    borderRadius: '8px',
+    textAlign: 'center',
+    background: '#fafafa',
+  });
+  css.addClass('repo-picker__scope-hint', {
+    fontSize: '12px',
+    marginTop: '12px',
+  });
+  css.addClass('repo-picker__empty', {
+    padding: '24px',
+    textAlign: 'center',
+  });
+  css.addClass('repo-picker__empty-actions', {
+    display: 'flex',
+    justifyContent: 'center',
+    gap: '8px',
+    marginTop: '12px',
+  });
+  // Footer row holding the "Load more" button — full-width, centered, with
+  // top padding so it reads as an action area rather than another list row.
+  css.addClass('repo-picker__load-more', {
+    display: 'flex',
+    justifyContent: 'center',
+    padding: '12px 0 4px 0',
+  });
+  css.addClass('repo-picker__error', {
+    padding: '16px',
+  });
+
+  // Repo card
+  css.addClass('repo-card', {
+    padding: '12px 14px',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    cursor: 'pointer',
+    background: '#fff',
+    transition: 'border-color 0.15s, background 0.15s',
+  });
+  css.addPseudoClass('hover', { borderColor: '#999', background: '#f8f8f8' }, '.repo-card');
+  css.addClass('repo-card--selected', {
+    borderColor: '#0066cc',
+    borderWidth: '2px',
+    background: '#f0f7ff',
+    padding: '11px 13px', // compensate for thicker border so content doesn't jump
+  });
+  css.addClass('repo-card__header', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+  });
+  css.addClass('repo-card__name', {
+    fontSize: '14px',
+    fontWeight: 500,
+    color: '#1a1a1a',
+    flex: 1,
+  });
+  css.addClass('repo-card__badge', {
+    fontSize: '11px',
+    padding: '2px 8px',
+    borderRadius: '10px',
+    fontWeight: 500,
+  });
+  css.addClass('repo-card__badge--private', {
+    background: '#fff3cd',
+    color: '#856404',
+  });
+  css.addClass('repo-card__badge--public', {
+    background: '#d4edda',
+    color: '#155724',
+  });
+  css.addClass('repo-card__desc', {
+    margin: '6px 0 0 0',
+    fontSize: '13px',
+    color: '#666',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  });
+  css.addClass('repo-card__meta', {
+    margin: '6px 0 0 0',
+    fontSize: '12px',
+    color: '#888',
+    display: 'flex',
+    gap: '4px',
+  });
+  css.addClass('repo-card__link', {
+    display: 'inline-block',
+    marginTop: '6px',
+    fontSize: '12px',
+  });
+
+  // Hint under locked / pre-filled form fields
+  css.addClass('form__hint', {
+    display: 'block',
+    marginTop: '4px',
+    fontSize: '12px',
+  });
+
+  css.inject();
+}

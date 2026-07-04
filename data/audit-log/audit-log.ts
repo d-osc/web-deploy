@@ -1,0 +1,2945 @@
+export const events = [
+  {
+    "id": "eb23bc4e-ec4a-44c2-a03b-48329f8aef0c",
+    "timestamp": "2026-07-01T13:43:31.170Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ff06d434-a8b6-41a1-928c-e69857a42207",
+    "timestamp": "2026-07-01T13:43:55.833Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "11fb63f6-aef0-4258-9c13-2ce89e2e56f8",
+    "timestamp": "2026-07-01T13:43:55.951Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "project.create",
+    "projectId": "ee4e6b6a-cf95-4cd0-a84d-d00a69187b7e",
+    "metadata": {
+      "name": "audit-test",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ea573c5f-2f36-4e12-af23-956ded811670",
+    "timestamp": "2026-07-01T13:43:56.153Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "project.update",
+    "projectId": "ee4e6b6a-cf95-4cd0-a84d-d00a69187b7e",
+    "metadata": {
+      "fieldsChanged": [
+        "name",
+        "branch"
+      ],
+      "from": {
+        "name": "audit-test",
+        "framework": "static",
+        "branch": "main",
+        "repo": ""
+      },
+      "to": {
+        "name": "audit-test-renamed",
+        "framework": "static",
+        "branch": "develop",
+        "repo": ""
+      }
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "270e68bf-5897-4617-a4df-72a46dabfff0",
+    "timestamp": "2026-07-01T13:43:56.209Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "ee4e6b6a-cf95-4cd0-a84d-d00a69187b7e",
+    "metadata": {
+      "keys": [
+        {
+          "key": "FOO",
+          "scope": "runtime"
+        },
+        {
+          "key": "BAZ",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "95b563ce-eb00-4d7e-ac4a-b218678b455d",
+    "timestamp": "2026-07-01T13:44:14.922Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "48e30d63-971d-4c04-8c97-e1c69527bf7e",
+    "timestamp": "2026-07-01T13:44:20.279Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "bda0b2a8-7e98-424f-8f00-70afdc08265f",
+    "timestamp": "2026-07-01T13:44:38.154Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c2d01e54-5902-4f2e-b67b-b3ca74c014b0",
+    "timestamp": "2026-07-01T13:44:38.281Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "project.create",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "name": "pagination-test",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "d4a3c6b4-cc75-4284-a6de-025c91427f3f",
+    "timestamp": "2026-07-01T13:44:38.423Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_1",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b5004e08-28da-460b-b471-23a2a97ade8b",
+    "timestamp": "2026-07-01T13:44:38.480Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_2",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "071b6f5f-8862-48fd-b466-1c7676ac2ea7",
+    "timestamp": "2026-07-01T13:44:38.531Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_3",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "94ebd242-3a67-4e0a-84cd-7799f85f36cb",
+    "timestamp": "2026-07-01T13:44:38.586Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_4",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "243992b7-40f7-47bc-a0ac-48d14138d305",
+    "timestamp": "2026-07-01T13:44:38.637Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_5",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "202bd3c1-f046-4b5c-bfa6-904af363d0ad",
+    "timestamp": "2026-07-01T13:44:38.693Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_6",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "d08ad3d5-d725-4ab6-b9a3-31c944910337",
+    "timestamp": "2026-07-01T13:44:38.745Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_7",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f4c404d3-89ae-4048-90d4-3d4bf341b689",
+    "timestamp": "2026-07-01T13:44:38.802Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_8",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "482ede67-f5d1-4a7b-8c68-3e0d81283ac7",
+    "timestamp": "2026-07-01T13:44:38.859Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_9",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8bddc0ae-469d-45d8-ae33-00875ed733b5",
+    "timestamp": "2026-07-01T13:44:38.920Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_10",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8976cc90-d589-424f-87e6-546db1f742d9",
+    "timestamp": "2026-07-01T13:44:38.973Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_11",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "765204c3-0fcc-48e2-8f35-9674d4289662",
+    "timestamp": "2026-07-01T13:44:39.032Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_12",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c4d5f1e6-ee12-4b37-bc6a-430d4b1abf5f",
+    "timestamp": "2026-07-01T13:44:39.095Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_13",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "564df426-4773-4843-80c9-1c732858950c",
+    "timestamp": "2026-07-01T13:44:39.147Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_14",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9ee21b88-bd5d-42a5-89ef-40bcfbc07aa8",
+    "timestamp": "2026-07-01T13:44:39.203Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_15",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "5fe55030-4be2-453d-95a4-fbb762cf56cc",
+    "timestamp": "2026-07-01T13:44:39.265Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_16",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "67747134-9171-438e-b78f-f5b111b349e5",
+    "timestamp": "2026-07-01T13:44:39.336Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_17",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f0391206-6b1d-4ea4-8ce6-3bc94a766272",
+    "timestamp": "2026-07-01T13:44:39.413Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_18",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9b66c665-caff-420b-a594-aae91adc06a5",
+    "timestamp": "2026-07-01T13:44:39.484Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_19",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "e2f1c9d5-9d96-4818-a05d-4f72feb022a0",
+    "timestamp": "2026-07-01T13:44:39.541Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_20",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "349a3167-b166-4769-9791-05ada95e6e0a",
+    "timestamp": "2026-07-01T13:44:39.607Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_21",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c1c1a1ff-ec7b-4b64-ab85-7e21b7e45589",
+    "timestamp": "2026-07-01T13:44:39.673Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_22",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1abbc18e-1638-4281-85b8-4d123c235b21",
+    "timestamp": "2026-07-01T13:44:39.740Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_23",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "64c6c5f5-525a-4a66-a497-db8f44ce15af",
+    "timestamp": "2026-07-01T13:44:39.801Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_24",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2f626277-9d4a-403c-83bb-aea0b94bdf05",
+    "timestamp": "2026-07-01T13:44:40.034Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_25",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "5ffd6a3c-0505-4d9d-8e48-18dc5c04e564",
+    "timestamp": "2026-07-01T13:44:40.101Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_26",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2aba4110-c83b-4bb8-9448-b3911fe43555",
+    "timestamp": "2026-07-01T13:44:40.176Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_27",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3348932f-bc11-4870-b65b-9f5ac8462719",
+    "timestamp": "2026-07-01T13:44:40.237Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_28",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "d336d64e-2aa5-4383-b093-fc408876c67e",
+    "timestamp": "2026-07-01T13:44:40.292Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_29",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8e966479-b933-4cf6-82a6-7b6d480122ce",
+    "timestamp": "2026-07-01T13:44:40.353Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_30",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b40a6eb2-4679-46aa-bdf6-50f3133551c4",
+    "timestamp": "2026-07-01T13:44:40.401Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_31",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "45a14861-af0a-4363-9a92-d6e200c9ff0b",
+    "timestamp": "2026-07-01T13:44:40.450Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_32",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "082f997a-b6fd-4bf2-b9db-6c42790f96f8",
+    "timestamp": "2026-07-01T13:44:40.498Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_33",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "6bae964b-109a-41c9-b6b0-6fb9b6c82da1",
+    "timestamp": "2026-07-01T13:44:40.549Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_34",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c4808d9c-da3a-497e-90c9-9e74fadcb059",
+    "timestamp": "2026-07-01T13:44:40.595Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_35",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3e04d39e-a0d9-4ebe-9fce-cd526a205839",
+    "timestamp": "2026-07-01T13:44:40.643Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_36",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "6a038f33-b233-4f0a-b828-da990f12f112",
+    "timestamp": "2026-07-01T13:44:40.692Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_37",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "135b18d8-4907-46e8-b062-cd4b0ab31317",
+    "timestamp": "2026-07-01T13:44:40.741Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_38",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c6956a2b-ab42-411e-b6ec-bd1f9c8e2f68",
+    "timestamp": "2026-07-01T13:44:40.789Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_39",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "e4b53164-8ff3-4a9b-b955-fb0270da1c16",
+    "timestamp": "2026-07-01T13:44:40.839Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_40",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2a155d75-a03c-40d0-9c52-d9ccd1eef915",
+    "timestamp": "2026-07-01T13:44:40.889Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_41",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "888a9c8f-4cc3-493d-aa06-211f5ea431f8",
+    "timestamp": "2026-07-01T13:44:40.941Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_42",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "17824fd6-bca4-46cd-a00b-09681da1e699",
+    "timestamp": "2026-07-01T13:44:40.997Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_43",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "08b64894-0988-4d40-afa2-e14d2c4c115a",
+    "timestamp": "2026-07-01T13:44:41.051Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_44",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c60d7a8b-2c2a-4538-8c77-a109a3211c12",
+    "timestamp": "2026-07-01T13:44:41.104Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_45",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8b1aea48-536a-4c49-99ca-51ca1096597b",
+    "timestamp": "2026-07-01T13:44:41.158Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_46",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b239b885-f256-451d-b3f2-60f2a9288a66",
+    "timestamp": "2026-07-01T13:44:41.217Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_47",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "30af058a-134b-4e08-9b5c-020838de6d2a",
+    "timestamp": "2026-07-01T13:44:41.275Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_48",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c7cd36a5-4134-480a-80e8-0952eee85452",
+    "timestamp": "2026-07-01T13:44:41.334Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_49",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "a2e639f3-e9f3-482a-8fb4-fab730b1e41f",
+    "timestamp": "2026-07-01T13:44:41.385Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_50",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2ddc38af-7423-4a56-bdca-7b34c152d9e4",
+    "timestamp": "2026-07-01T13:44:41.433Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_51",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3e2a0b2d-0803-4913-9b4c-640e64561def",
+    "timestamp": "2026-07-01T13:44:41.486Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_52",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "cb117eea-cf44-4965-bc50-91d9dd6f51b8",
+    "timestamp": "2026-07-01T13:44:41.537Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_53",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "93f2d5b5-f839-4cfe-9bd7-14345cea6ad3",
+    "timestamp": "2026-07-01T13:44:41.588Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_54",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "6d22eef8-5e10-4345-86b9-e4c3aa537716",
+    "timestamp": "2026-07-01T13:44:41.638Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_55",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9e0a1ddd-f0bc-46fa-bfbd-61a973603055",
+    "timestamp": "2026-07-01T13:44:41.700Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_56",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "33894b0a-cc2d-4ecf-837c-e532219c406d",
+    "timestamp": "2026-07-01T13:44:41.752Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_57",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ae3c3d55-1dbd-475b-9fea-3dbb65712a41",
+    "timestamp": "2026-07-01T13:44:41.803Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_58",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "fc844306-0ba6-4ec2-82ab-6a28dfc4fe4f",
+    "timestamp": "2026-07-01T13:44:41.853Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_59",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b322cd63-d48d-4594-a632-dfeee0476c2f",
+    "timestamp": "2026-07-01T13:44:41.904Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_60",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "33650782-d7e0-4f1f-b5c5-47cc6c0d0da3",
+    "timestamp": "2026-07-01T13:44:41.960Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_61",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "430e7759-f95b-4b7c-aa73-e4eb172fce30",
+    "timestamp": "2026-07-01T13:44:42.010Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_62",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8f605a77-566f-4bd4-bb77-c48480875aec",
+    "timestamp": "2026-07-01T13:44:42.065Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_63",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f38442f5-0d65-4bbd-bb5d-6dfb78085bc5",
+    "timestamp": "2026-07-01T13:44:42.117Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_64",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2f92b413-e538-48f6-9fa4-311462094b2b",
+    "timestamp": "2026-07-01T13:44:42.169Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_65",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "e7f25e5a-6f7b-4065-a1b7-7c08451b69e9",
+    "timestamp": "2026-07-01T13:44:42.231Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_66",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b7163f96-16df-42c2-9a34-7839e7dbc7b7",
+    "timestamp": "2026-07-01T13:44:42.288Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_67",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7073a874-433b-44e2-8952-ffa4ccf5d331",
+    "timestamp": "2026-07-01T13:44:42.356Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_68",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7eee7793-49ad-4b78-a224-819fd58e1c1b",
+    "timestamp": "2026-07-01T13:44:42.412Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_69",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c004815b-a6cb-4066-8083-ee99ef11e51d",
+    "timestamp": "2026-07-01T13:44:42.468Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_70",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f4090422-87fb-44cb-b889-271624b8bd8d",
+    "timestamp": "2026-07-01T13:44:42.526Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_71",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "31b58f49-9958-4810-b48f-6052bef28c9e",
+    "timestamp": "2026-07-01T13:44:42.614Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_72",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f97f94c4-3f92-44b6-9a3e-3dde73b930d2",
+    "timestamp": "2026-07-01T13:44:42.675Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_73",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c56fcde8-8979-4e65-ae11-7dea7dc518c1",
+    "timestamp": "2026-07-01T13:44:42.735Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_74",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f914a5ea-0a77-4e7a-aa8b-a27d5951b7c7",
+    "timestamp": "2026-07-01T13:44:42.797Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_75",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b8aa89aa-10d6-43e8-b3f6-b9118f897eba",
+    "timestamp": "2026-07-01T13:44:42.856Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_76",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1670e587-50a1-4585-acab-86ceaf7da3de",
+    "timestamp": "2026-07-01T13:44:42.916Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_77",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9962aca2-6f93-41d7-a1a1-3d46f39a70ac",
+    "timestamp": "2026-07-01T13:44:42.975Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_78",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "226cbfaa-1b45-43e9-a9b6-6061908fa640",
+    "timestamp": "2026-07-01T13:44:43.033Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_79",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ed02f173-981a-4467-83b2-5c844a58a387",
+    "timestamp": "2026-07-01T13:44:43.096Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_80",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "724cabb5-8812-460e-ba15-f6b641a48f2c",
+    "timestamp": "2026-07-01T13:44:43.151Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_81",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c840d8cd-7860-4876-b50f-43474fffc18c",
+    "timestamp": "2026-07-01T13:44:43.207Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_82",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "aab1891b-e1ce-427f-8119-9a779e02ee62",
+    "timestamp": "2026-07-01T13:44:43.265Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_83",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "74b881c6-1e4c-4abb-a784-9b70a696005d",
+    "timestamp": "2026-07-01T13:44:43.323Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_84",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1198293f-3b29-46cf-9910-266b1f0f01dc",
+    "timestamp": "2026-07-01T13:44:43.383Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_85",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "88a5aeb8-6db4-4c17-94ce-69911a98f734",
+    "timestamp": "2026-07-01T13:44:43.447Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_86",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b79ad7e9-ad67-4e77-b452-ce4e50044755",
+    "timestamp": "2026-07-01T13:44:43.505Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_87",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "09cbe786-4ba1-4f56-91b1-5d93a345e2ff",
+    "timestamp": "2026-07-01T13:44:43.564Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_88",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "a0afb428-b2e0-4200-bed3-b5c62d763fe9",
+    "timestamp": "2026-07-01T13:44:43.621Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_89",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "64c7c98f-9f13-4ae1-be85-25585205cdb9",
+    "timestamp": "2026-07-01T13:44:43.682Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_90",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "cfae0a88-fd6a-444a-9dc8-aad9514ec470",
+    "timestamp": "2026-07-01T13:44:43.738Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_91",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7ea05430-a27c-4c69-b589-d88bf5504973",
+    "timestamp": "2026-07-01T13:44:43.798Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_92",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7b2409d6-f7d3-4446-a672-977699fe72dd",
+    "timestamp": "2026-07-01T13:44:43.857Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_93",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "fd4a6b32-25af-4ff3-80e9-bcbfff377539",
+    "timestamp": "2026-07-01T13:44:43.913Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_94",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "128bfa85-45e0-4492-91d4-41598b8b54e6",
+    "timestamp": "2026-07-01T13:44:43.982Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_95",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ae771706-4666-4c01-a83e-436bdcac624b",
+    "timestamp": "2026-07-01T13:44:44.042Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_96",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1cf56eda-db82-4f3c-90aa-9ce256a44e37",
+    "timestamp": "2026-07-01T13:44:44.102Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_97",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "82148b2b-400f-47a4-a1cb-8e12d32d873b",
+    "timestamp": "2026-07-01T13:44:44.157Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_98",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3e3c47fa-3755-40e3-9679-5a9517fc9739",
+    "timestamp": "2026-07-01T13:44:44.214Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_99",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "543d78ab-ef6a-4697-8232-dc1432f87dc5",
+    "timestamp": "2026-07-01T13:44:44.276Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_100",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "4a35655c-e3b3-49fb-bc74-003c8c3d1567",
+    "timestamp": "2026-07-01T13:44:44.335Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_101",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c3403c13-bf19-44db-bcc6-4c84652ef160",
+    "timestamp": "2026-07-01T13:44:44.387Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_102",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7c03e47f-a20a-4216-9726-7241f575a88e",
+    "timestamp": "2026-07-01T13:44:44.439Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_103",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "44458f6c-1ed4-4cc6-9ae2-4d852df9db14",
+    "timestamp": "2026-07-01T13:44:44.493Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_104",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "36db6c2d-0dde-42d3-809a-f59a345d5eec",
+    "timestamp": "2026-07-01T13:44:44.546Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_105",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "dafd032f-7eeb-4ab6-821d-02ff9475982d",
+    "timestamp": "2026-07-01T13:44:44.603Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_106",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "71f8c9b9-7311-4d14-976d-8da18dfbcc4b",
+    "timestamp": "2026-07-01T13:44:44.656Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_107",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9103653d-2a34-4ee5-84ac-80159a6fcbf8",
+    "timestamp": "2026-07-01T13:44:44.711Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_108",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "791722b8-464e-4d34-b0cb-c6da6b42fde8",
+    "timestamp": "2026-07-01T13:44:44.774Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_109",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1a67898b-e180-4be0-805d-1a9ecfb573b0",
+    "timestamp": "2026-07-01T13:44:44.836Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "env_var.set",
+    "projectId": "f7641538-4c7e-4685-a393-afbe3b15dcc3",
+    "metadata": {
+      "keys": [
+        {
+          "key": "K_110",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ab9c5106-0d67-4edb-ba23-d66a39e7db98",
+    "timestamp": "2026-07-01T13:45:36.744Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "0022553c-15a8-4196-a398-1c7ef6450f0f",
+    "timestamp": "2026-07-01T13:46:57.436Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "bf945eb1-364a-431a-a902-c1e954ef2c91",
+    "timestamp": "2026-07-01T13:47:51.036Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "32b06324-81f6-4181-b80e-baf4efaa6764",
+    "timestamp": "2026-07-01T13:47:51.316Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "webhook.rotate_secret",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "ipAddress": "::1"
+  },
+  {
+    "id": "5dca18ba-de71-48a2-b90c-721419f25c83",
+    "timestamp": "2026-07-01T13:47:51.370Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "vcs_token.set",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "4e18ed14-f566-4596-90f0-c2fc234d3c9a",
+    "timestamp": "2026-07-01T13:47:51.436Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "vcs_token.unset",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "ipAddress": "::1"
+  },
+  {
+    "id": "ff032dd9-1d39-4802-accf-8847de5c8a31",
+    "timestamp": "2026-07-01T13:47:51.500Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "notification.set",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "metadata": {
+      "slackConfigured": true,
+      "discordConfigured": false
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "99f9a751-7361-4550-9615-90140ee236ad",
+    "timestamp": "2026-07-01T13:47:51.562Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "notification.clear",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7341c184-ec2a-4ff1-bd05-49dc21ea5a6c",
+    "timestamp": "2026-07-01T13:48:09.515Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2593639e-f98a-4c60-833f-9e413ad9d675",
+    "timestamp": "2026-07-01T13:48:09.794Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "domain.add",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "targetResourceId": "67ff8752-31c9-4930-8bc9-799f89c7a1a6",
+    "metadata": {
+      "hostname": "example.com"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "14799218-3374-427e-aa74-47b81d3a5853",
+    "timestamp": "2026-07-01T13:48:10.065Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "domain.remove",
+    "projectId": "b4a82c13-00f9-421d-b39f-88a2dc05463d",
+    "targetResourceId": "67ff8752-31c9-4930-8bc9-799f89c7a1a6",
+    "metadata": {
+      "hostname": "example.com",
+      "wasVerified": false
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "698e97f1-cf0d-4ce8-be30-335fef975061",
+    "timestamp": "2026-07-01T13:48:55.267Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "4b7ed961-7b7c-4f95-b219-1758ed7d1263",
+    "timestamp": "2026-07-01T13:49:21.529Z",
+    "actorUserId": null,
+    "actorUsername": null,
+    "action": "auth.login",
+    "metadata": {
+      "provider": "password",
+      "legacy": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1a43057d-1b3d-42be-aace-0bec23c84746",
+    "timestamp": "2026-07-01T13:49:21.638Z",
+    "actorUserId": "legacy-admin",
+    "actorUsername": "admin",
+    "action": "project.create",
+    "projectId": "bbc05d6c-97d8-487a-9a00-668560838b84",
+    "metadata": {
+      "name": "post-restore-test",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "db40ba58-ad2d-4c5f-a1c8-8c1cd0356ede",
+    "timestamp": "2026-07-01T14:32:17.398Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "5283368d-b4dc-498e-9755-aaefa0f4d7a0",
+    "timestamp": "2026-07-01T15:08:34.504Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "5e63b76a-3fca-4d53-a81d-96f94aaca638",
+    "metadata": {
+      "name": "ci-bot",
+      "prefix": "e7yTQama",
+      "scopes": [
+        "read",
+        "deploy"
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1aa5f7b1-669f-43e8-b1f2-fdf248a76b1e",
+    "timestamp": "2026-07-01T15:08:42.514Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "9b4dbd5b-8f2d-4d94-8a89-dd92912dbe67",
+    "metadata": {
+      "name": "auditor",
+      "prefix": "s5OhCAlT",
+      "scopes": [
+        "read"
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "6d0fe9e7-516f-4889-8cac-d6862b5de1bb",
+    "timestamp": "2026-07-01T15:08:42.800Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "14a4437f-63a3-456f-a03e-c241bcf7c818",
+    "metadata": {
+      "name": "config-bot",
+      "prefix": "KNhfUbV2",
+      "scopes": [
+        "read",
+        "write"
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1df08891-8a48-421e-a0da-5123490af153",
+    "timestamp": "2026-07-01T15:09:01.459Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "metadata": {
+      "name": "scope-test",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "10018679-3a76-475a-add9-0461930fb929",
+    "timestamp": "2026-07-01T15:09:21.886Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "f47a3eee-d288-462f-b7fc-91562deef606",
+    "metadata": {
+      "name": "scope-test-2",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "18eae78f-cb54-4d71-b286-e1a331672027",
+    "timestamp": "2026-07-01T15:09:30.709Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
+    "metadata": {
+      "name": "scope-test-3",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "50e7888a-9559-4f71-b8db-b932bf128913",
+    "timestamp": "2026-07-01T15:09:40.506Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "env_var.set",
+    "projectId": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
+    "metadata": {
+      "keys": [
+        {
+          "key": "FOO",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "be60c6e3-f581-4981-a1f9-b87e0b567b41",
+    "timestamp": "2026-07-01T15:10:35.483Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "0e549c32-9c00-4af3-9f77-a9159a6e74d6",
+    "metadata": {
+      "name": "ci-bot-2",
+      "prefix": "09PaVf4f",
+      "scopes": [
+        "read",
+        "deploy"
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9615affe-be61-44a6-a621-cf4e222caec8",
+    "timestamp": "2026-07-01T15:10:50.746Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "fa1b2b11-2a82-47ea-a74c-16c348a592d6",
+    "metadata": {
+      "name": "ephemeral",
+      "prefix": "KVFIvXcp",
+      "scopes": [
+        "read"
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "118d9f8b-9dc8-44a6-acd6-501d7b35b1cc",
+    "timestamp": "2026-07-01T15:10:50.852Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "env_var.set",
+    "projectId": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
+    "metadata": {
+      "keys": [
+        {
+          "key": "JWT_VAR",
+          "scope": "runtime"
+        }
+      ]
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7cc8e9bb-9dce-48aa-9ae6-248df7f9898c",
+    "timestamp": "2026-07-01T15:32:55.693Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "32a98c9b-2974-402e-a155-94bcec53a759",
+    "timestamp": "2026-07-01T16:19:28.389Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "member.invite",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "inviteeUsername": "idev-coder",
+      "role": "viewer"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "2fb8c9a8-7593-472a-b163-10bedce895e1",
+    "timestamp": "2026-07-01T16:19:47.810Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "member.accept",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "role": "viewer",
+      "inviterUserId": "9d33fb31-b331-43c7-944c-a290bc57088f"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "4b633d6f-d92f-4ed8-8540-904fbd1bbd9c",
+    "timestamp": "2026-07-01T16:20:23.955Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "member.role_change",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "metadata": {
+      "from": "viewer",
+      "to": "collaborator"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "72b60233-712b-4629-ad37-b4e8dc6dd362",
+    "timestamp": "2026-07-01T16:20:33.808Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "deployment.create",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "a90e4933-9965-4fdf-9eec-f3f824f5dda0",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "26264438-1e0e-4912-b8dd-19430f374e49",
+    "timestamp": "2026-07-01T16:20:33.885Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "env_var.set",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "metadata": {
+      "keys": []
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "c667f557-5710-48bb-a329-99a78a6802d3",
+    "timestamp": "2026-07-01T16:21:02.231Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "member.remove",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "metadata": {
+      "wasRole": "collaborator",
+      "self": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "52900fca-08ba-46b4-ae9c-04e6fba8345a",
+    "timestamp": "2026-07-01T16:21:02.315Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "member.invite",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "inviteeUsername": "idev-coder",
+      "role": "viewer"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "71da0b9a-9dbe-4a28-af25-3d90e33686b5",
+    "timestamp": "2026-07-01T16:21:02.404Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "member.accept",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "role": "viewer",
+      "inviterUserId": "9d33fb31-b331-43c7-944c-a290bc57088f"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "5edc2f5d-8491-454d-b6bd-7d3d5f2bf2d1",
+    "timestamp": "2026-07-01T16:21:02.463Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "member.remove",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "metadata": {
+      "wasRole": "viewer",
+      "self": true
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "05bb4def-c8cf-4e0d-be41-1f2346b57b8b",
+    "timestamp": "2026-07-01T16:21:21.467Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "member.invite",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "inviteeUsername": "idev-coder",
+      "role": "viewer"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "71f42841-9f4f-4c12-abc0-f0a7ad77d6dc",
+    "timestamp": "2026-07-01T16:21:35.729Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "member.invite",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "inviteeUsername": "idev-coder",
+      "role": "viewer"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "54a55dd1-4643-450c-9398-2543110a93a0",
+    "timestamp": "2026-07-01T16:21:35.839Z",
+    "actorUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "actorUsername": "idev-coder",
+    "action": "member.accept",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "35266169-67ea-426a-bf28-cea9c5b90e83",
+    "metadata": {
+      "role": "viewer",
+      "inviterUserId": "9d33fb31-b331-43c7-944c-a290bc57088f"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9cf31fbe-cf20-4fe7-8a07-979769518482",
+    "timestamp": "2026-07-01T16:22:14.191Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "member.remove",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetUserId": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
+    "metadata": {
+      "wasRole": "viewer",
+      "self": false
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "99ba1c49-e9bf-49ee-82cd-56c30ae32950",
+    "timestamp": "2026-07-01T16:24:34.235Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "182f144d-cd92-4124-b7a4-b6768b84e114",
+    "timestamp": "2026-07-01T17:27:59.659Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "github.connect_repos",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "16b0fffe-782a-462e-baef-4fd1f26240f7",
+    "timestamp": "2026-07-01T17:41:00.788Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "988a95ca-52ae-4a2f-a6a4-9efbcac9d163",
+    "metadata": {
+      "name": "ro-play",
+      "framework": "static"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "700d198d-a62f-4ede-96f0-cab2f4b8bda7",
+    "timestamp": "2026-07-01T17:41:10.372Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "988a95ca-52ae-4a2f-a6a4-9efbcac9d163",
+    "targetResourceId": "f22bd748-ae25-4a3e-95b5-7a35e5c64cf5",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "767fd592-09c1-43d7-87e9-dc44c9f663b4",
+    "timestamp": "2026-07-01T17:44:54.958Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "c4369643-dbbc-4608-86cf-0610eb461395",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "d60a6fd8-ca83-446a-a4b0-9a6ec048635e",
+    "timestamp": "2026-07-01T17:45:24.961Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "f47a3eee-d288-462f-b7fc-91562deef606",
+    "targetResourceId": "b308e868-cac5-45e0-98bb-8ced8d593962",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "773b37d4-6692-4b09-bd6b-5ffae8b106ee",
+    "timestamp": "2026-07-01T17:45:42.377Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "f47a3eee-d288-462f-b7fc-91562deef606",
+    "targetResourceId": "43987b02-ce38-4009-85d8-dd6f53014a40",
+    "metadata": {
+      "retriedFrom": "b308e868-cac5-45e0-98bb-8ced8d593962",
+      "kind": "main",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b9c7d029-9c9d-4f63-bf11-a404b46088be",
+    "timestamp": "2026-07-01T17:53:07.306Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "b9baef1b-5c2a-45bc-b9ee-d7629accf71a",
+    "targetResourceId": "9d4cb4b1-3562-49f3-af52-5597d05607fb",
+    "metadata": {
+      "retriedFrom": "c4369643-dbbc-4608-86cf-0610eb461395",
+      "kind": "main",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "78a79b6c-202b-4c4a-9925-963b4b18c4eb",
+    "timestamp": "2026-07-01T17:53:30.073Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "0ad2ece8-f8f3-4643-86bc-fd33cf79489c",
+    "targetResourceId": "d7636db4-c851-4338-8536-512d70dd50ab",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3a682be2-32ab-4f19-ae8d-efd426a36269",
+    "timestamp": "2026-07-01T17:57:05.816Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.update",
+    "projectId": "988a95ca-52ae-4a2f-a6a4-9efbcac9d163",
+    "metadata": {
+      "fieldsChanged": [
+        "name",
+        "framework",
+        "branch",
+        "repo"
+      ],
+      "from": {
+        "name": "ro-play",
+        "framework": "static",
+        "branch": "main",
+        "repo": "n-devs/ro-play"
+      },
+      "to": {
+        "name": "ro-play",
+        "framework": "vite",
+        "branch": "main",
+        "repo": "n-devs/ro-play"
+      }
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8f04c2d3-7de4-40f4-9d1a-23ff959d1c93",
+    "timestamp": "2026-07-01T17:57:16.624Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "988a95ca-52ae-4a2f-a6a4-9efbcac9d163",
+    "targetResourceId": "286b0e92-5be0-4f99-a5de-44e433854a23",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3ebb8946-071a-47de-ac76-a6daa36f1f72",
+    "timestamp": "2026-07-03T21:17:55.843Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "github.disconnect_repos",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1531a427-33e2-4d2e-a710-2e745c00e1ab",
+    "timestamp": "2026-07-03T21:18:04.088Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "github.connect_repos",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3b1b1c92-04bc-48b3-8159-4379f5db7800",
+    "timestamp": "2026-07-03T22:19:39.135Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "46b20476-6723-4d5b-bf13-6a953714d0bf",
+    "metadata": {
+      "name": "elit",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 6819274
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "8523ec9d-b459-428b-b9df-33073dd7efc2",
+    "timestamp": "2026-07-03T22:20:22.670Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "46b20476-6723-4d5b-bf13-6a953714d0bf",
+    "metadata": {
+      "name": "elit",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "068f276d-2ea1-4c24-baa7-647042e13af4",
+    "timestamp": "2026-07-03T22:29:26.706Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "f2553f41-45fa-4738-9758-d922eb3749f1",
+    "metadata": {
+      "name": "elit",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 6819274
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "5c6b3cac-298f-4f53-a687-4bd4244b4e50",
+    "timestamp": "2026-07-03T22:30:00.495Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "f2553f41-45fa-4738-9758-d922eb3749f1",
+    "metadata": {
+      "name": "elit",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "196f9a1e-54d4-47ff-8f31-9e1ee4b30ed0",
+    "timestamp": "2026-07-03T22:30:53.349Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "bca02081-8a6b-4b67-a379-d1fbb9d73cb6",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 884426
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "b8ec0b32-fb36-4b28-ac41-478b4072a83c",
+    "timestamp": "2026-07-03T22:32:08.654Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "bca02081-8a6b-4b67-a379-d1fbb9d73cb6",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "f6d1ff01-98b1-49ad-8e7c-f03c8477606f",
+    "timestamp": "2026-07-03T22:32:16.196Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "9d96a0a4-0110-41c0-995b-f7a8c4e439c3",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 884426
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "9c605caa-4797-4f66-a890-d14d04fec15b",
+    "timestamp": "2026-07-03T22:38:15.780Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "9d96a0a4-0110-41c0-995b-f7a8c4e439c3",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "a8f4f15f-8618-4526-8ae9-3726f8382519",
+    "timestamp": "2026-07-03T22:38:22.117Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "60db8005-0517-4c5e-93cf-f20f9aded030",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 884426
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "3cbadf40-523a-484c-9ee8-dd788ee4b274",
+    "timestamp": "2026-07-03T22:42:55.147Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "60db8005-0517-4c5e-93cf-f20f9aded030",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "acdca490-b312-4957-8f2a-776ae11ace07",
+    "timestamp": "2026-07-03T22:43:05.419Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "4b46ef62-f6ea-4e65-833e-fb909916fa53",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "auto",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 884426
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "7e4dc450-7261-4348-ae4c-5eb856f9a806",
+    "timestamp": "2026-07-03T22:56:22.295Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.retry",
+    "projectId": "4b46ef62-f6ea-4e65-833e-fb909916fa53",
+    "targetResourceId": "e15a2fce-64c4-42a0-8e59-5ba0865e05e2",
+    "metadata": {
+      "retriedFrom": "a9922315-9bfd-492d-8554-acfb3136eeb6",
+      "kind": "main",
+      "sha": "zip-2026-07-03T22:43:05.414Z"
+    },
+    "ipAddress": "::1"
+  },
+  {
+    "id": "1419e56f-25f1-4650-a2f0-11c991366a1a",
+    "timestamp": "2026-07-04T07:00:53.698Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "4b46ef62-f6ea-4e65-833e-fb909916fa53",
+    "targetResourceId": "1ca4e1f4-537d-49a4-a5c3-087f9bf7ec82",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "afd7bfc5-3d9c-448a-9f7e-d28e0e2252ae",
+    "timestamp": "2026-07-04T07:12:01.053Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "4b46ef62-f6ea-4e65-833e-fb909916fa53",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 3,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 3,
+      "certsDeleted": 0
+    },
+    "ipAddress": "127.0.0.1"
+  }
+];

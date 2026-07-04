@@ -1,0 +1,474 @@
+import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import type {
+  Deployment,
+  DeploymentListResponse,
+  CreateDeploymentResponse,
+  ApiError,
+  Project,
+  PullRequestEvent,
+} from '@web-deploy/shared-types';
+import { listProjects, getProject } from '../db/projects.ts';
+import {
+  listDeploymentsByProjectPaged,
+  getDeployment,
+  saveDeployment,
+  patchDeployment,
+} from '../db/deployments.ts';
+import { triggerBuild, triggerRollback, triggerPreviewBuild, cancelInflightForProject, cancelDeploymentRecord } from '../build-pipeline.ts';
+import { friendlyBuildError } from '../build-errors.ts';
+import {
+  requireAuth,
+  requirePatScope,
+  requireProjectAccess,
+} from '../auth/authorize.ts';
+import { appendEvent, clientIp } from '../db/audit-log.ts';
+
+function notFound(ctx: ServerRouteContext, message: string): void {
+  const err: ApiError = { error: 'not_found', message };
+  ctx.res.json(err, 404);
+}
+
+function badRequest(ctx: ServerRouteContext, message: string): void {
+  const err: ApiError = { error: 'bad_request', message };
+  ctx.res.json(err, 400);
+}
+
+/**
+ * Create a queued git-sourced deployment for a project, save it, and trigger
+ * the build pipeline. Shared by the manual /deployments endpoint and the
+ * webhook handler. Pass `sha` to pin to a specific commit, or 'HEAD' to let
+ * the builder resolve the branch tip.
+ */
+export async function createGitDeployment(
+  project: Project,
+  sha: string,
+  source: Deployment['source']['type'] = 'git'
+): Promise<Deployment> {
+  const deployment: Deployment = {
+    id: crypto.randomUUID(),
+    projectId: project.id,
+    framework: project.framework,
+    source: {
+      type: source,
+      ref: project.gitSource.branch,
+      sha,
+    },
+    status: 'queued',
+    createdAt: new Date().toISOString(),
+  };
+  await saveDeployment(deployment);
+
+  // Cancel any other inflight MAIN-branch deploys for the project so the new
+  // one doesn't race against them (preview deploys for other PRs are left
+  // alone — they use different hostnames).
+  const cancelled = await cancelInflightForProject(project.id, 'main', {
+    excludeId: deployment.id,
+  }).catch((err) => {
+    console.error(`[deployments] cancelInflightForProject for ${deployment.id}:`, err);
+    return 0;
+  });
+  if (cancelled > 0) {
+    console.log(`[deployments] cancelled ${cancelled} inflight deployment(s) before ${deployment.id}`);
+  }
+
+  triggerBuild({
+    deploymentId: deployment.id,
+    projectId: project.id,
+    framework: project.framework,
+    engine: project.engine,
+    sourceKind: project.sourceKind ?? 'git',
+    gitSource: project.gitSource,
+  }).catch(async (err) => {
+    console.error(`[deployments] triggerBuild failed for ${deployment.id}:`, err);
+    await patchDeployment(deployment.id, {
+      status: 'failed',
+      errorMessage: friendlyBuildError(err).message,
+      finishedAt: new Date().toISOString(),
+    });
+  });
+
+  return deployment;
+}
+
+/**
+ * Create a queued zip-sourced deployment for a project (sourceKind='zip').
+ * Used both at initial creation (the upload-zip endpoint kicks off the first
+ * build via this helper) and on re-upload (POST /api/projects/:id/reupload-zip).
+ *
+ * `source.sha` carries a synthetic marker ('zip-<uploadedAt>') so the audit
+ * log + deployment list can distinguish zip deploys from git ones at a glance.
+ */
+export async function createZipDeployment(project: Project): Promise<Deployment> {
+  const uploadedAt = project.zipUploadedAt ?? new Date().toISOString();
+  const deployment: Deployment = {
+    id: crypto.randomUUID(),
+    projectId: project.id,
+    framework: project.framework,
+    source: {
+      type: 'manual',
+      ref: `zip@${uploadedAt}`,
+      sha: `zip-${uploadedAt}`,
+    },
+    status: 'queued',
+    createdAt: new Date().toISOString(),
+  };
+  await saveDeployment(deployment);
+
+  // Same cancel-inflight semantics as git deploys: only one main deploy per
+  // project should be in flight at a time (they'd contend for the same
+  // hostname/ingress). Preview deploys for other PRs are isolated.
+  const cancelled = await cancelInflightForProject(project.id, 'main', {
+    excludeId: deployment.id,
+  }).catch((err) => {
+    console.error(`[deployments] cancelInflightForProject (zip) for ${deployment.id}:`, err);
+    return 0;
+  });
+  if (cancelled > 0) {
+    console.log(`[deployments] cancelled ${cancelled} inflight deployment(s) before ${deployment.id} (zip)`);
+  }
+
+  triggerBuild({
+    deploymentId: deployment.id,
+    projectId: project.id,
+    framework: project.framework,
+    engine: project.engine,
+    sourceKind: 'zip',
+    // gitSource is required by TriggerBuildInput shape but unused for zip
+    // builds; pass the project's stored value (may be empty for zip-only
+    // projects) so the type checks.
+    gitSource: project.gitSource,
+  }).catch(async (err) => {
+    console.error(`[deployments] triggerBuild (zip) failed for ${deployment.id}:`, err);
+    await patchDeployment(deployment.id, {
+      status: 'failed',
+      errorMessage: friendlyBuildError(err).message,
+      finishedAt: new Date().toISOString(),
+    });
+  });
+
+  return deployment;
+}
+
+/**
+ * Create a PR preview deployment. The deployment is pinned to the PR head sha,
+ * uses the `pr-<num>` preview hostname, and emits commit-status reports
+ * through the lifecycle.
+ */
+export async function createPreviewDeployment(
+  project: Project,
+  event: PullRequestEvent
+): Promise<Deployment> {
+  const deployment: Deployment = {
+    id: crypto.randomUUID(),
+    projectId: project.id,
+    framework: project.framework,
+    source: {
+      type: 'git',
+      ref: event.sourceBranch ?? project.gitSource.branch,
+      sha: event.sha,
+    },
+    status: 'queued',
+    kind: 'preview',
+    prNumber: event.prNumber,
+    prTitle: event.title,
+    prUrl: event.url,
+    previewHost: `pr-${event.prNumber}`,
+    createdAt: new Date().toISOString(),
+  };
+  await saveDeployment(deployment);
+
+  // Cancel any other inflight preview deploys for the SAME PR — they share the
+  // pr-<num>.<host> ingress and would race. Other PRs' previews are isolated.
+  const cancelled = await cancelInflightForProject(project.id, 'preview', {
+    excludeId: deployment.id,
+    prNumber: event.prNumber,
+  }).catch((err) => {
+    console.error(`[deployments] cancelInflightForProject (preview) for ${deployment.id}:`, err);
+    return 0;
+  });
+  if (cancelled > 0) {
+    console.log(`[deployments] cancelled ${cancelled} inflight preview(s) before ${deployment.id}`);
+  }
+
+  triggerPreviewBuild({
+    deploymentId: deployment.id,
+    projectId: project.id,
+    framework: project.framework,
+    engine: project.engine,
+    gitSource: project.gitSource,
+    gitSha: event.sha,
+    prNumber: event.prNumber,
+  }).catch(async (err) => {
+    console.error(`[deployments] triggerPreviewBuild failed for ${deployment.id}:`, err);
+    await patchDeployment(deployment.id, {
+      status: 'failed',
+      errorMessage: friendlyBuildError(err).message,
+      finishedAt: new Date().toISOString(),
+    });
+  });
+
+  return deployment;
+}
+
+export function registerDeploymentRoutes(api: ServerRouter): void {
+  api.get('/api/projects/:id/deployments', async (ctx: ServerRouteContext) => {
+    const id = ctx.params.id as string;
+    const user = await requireProjectAccess(ctx, id, 'viewer');
+    if (!user) return;
+    if (!requirePatScope(ctx, 'read')) return;
+    const url = new URL(ctx.req.url ?? '', 'http://localhost');
+    const limitStr = url.searchParams.get('limit') ?? undefined;
+    const cursor = url.searchParams.get('cursor') ?? undefined;
+    let limit: number | undefined;
+    if (limitStr !== undefined) {
+      const n = Number(limitStr);
+      if (!Number.isFinite(n) || n <= 0) {
+        badRequest(ctx, 'limit must be a positive number');
+        return;
+      }
+      limit = n;
+    }
+    if (cursor !== undefined && Number.isNaN(Date.parse(cursor))) {
+      badRequest(ctx, 'cursor must be an ISO 8601 timestamp');
+      return;
+    }
+    const page = await listDeploymentsByProjectPaged(id, { limit, cursor });
+    const response: DeploymentListResponse = {
+      deployments: page.deployments,
+      nextCursor: page.nextCursor,
+    };
+    ctx.res.json(response);
+  });
+
+  api.post('/api/projects/:id/deployments', async (ctx: ServerRouteContext) => {
+    const id = ctx.params.id as string;
+    const user = await requireProjectAccess(ctx, id, 'collaborator');
+    if (!user) return;
+    if (!requirePatScope(ctx, 'deploy')) return;
+    const project = await getProject(id);
+    if (!project) {
+      notFound(ctx, `project ${id} not found`);
+      return;
+    }
+
+    const deployment = await createGitDeployment(project, 'HEAD');
+    void appendEvent({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      action: 'deployment.create',
+      projectId: id,
+      targetResourceId: deployment.id,
+      metadata: { source: 'manual', sha: 'HEAD' },
+      ipAddress: clientIp(ctx.req),
+    }).catch((err) => console.error('[audit] deployment.create:', err));
+    const response: CreateDeploymentResponse = { deployment };
+    ctx.res.json(response, 201);
+  });
+
+  api.post(
+    '/api/projects/:id/deployments/:depId/rollback',
+    async (ctx: ServerRouteContext) => {
+      const projectId = ctx.params.id as string;
+      const user = await requireProjectAccess(ctx, projectId, 'collaborator');
+      if (!user) return;
+      if (!requirePatScope(ctx, 'deploy')) return;
+      const sourceDepId = ctx.params.depId as string;
+      const source = await getDeployment(sourceDepId);
+      if (!source || source.projectId !== projectId) {
+        notFound(ctx, `deployment ${sourceDepId} not found`);
+        return;
+      }
+      if (source.status !== 'ready') {
+        badRequest(ctx, `only ready deployments can be rolled back (current: ${source.status})`);
+        return;
+      }
+      if (!source.imageTag) {
+        badRequest(ctx, 'source deployment has no imageTag');
+        return;
+      }
+
+      const deployment: Deployment = {
+        id: crypto.randomUUID(),
+        projectId,
+        framework: source.framework,
+        source: {
+          type: 'rollback',
+          ref: source.id,
+          sha: source.source.sha,
+        },
+        status: 'queued',
+        imageTag: source.imageTag,
+        rolledBackFrom: source.id,
+        createdAt: new Date().toISOString(),
+      };
+      await saveDeployment(deployment);
+
+      // Rollback creates a fresh main-branch deployment; cancel any inflight
+      // main-branch deploys so they don't race for the ingress.
+      const cancelled = await cancelInflightForProject(projectId, 'main', {
+        excludeId: deployment.id,
+      }).catch((err) => {
+        console.error(`[deployments] cancelInflightForProject (rollback) for ${deployment.id}:`, err);
+        return 0;
+      });
+      if (cancelled > 0) {
+        console.log(`[deployments] cancelled ${cancelled} inflight deployment(s) before rollback ${deployment.id}`);
+      }
+
+      triggerRollback({
+        deploymentId: deployment.id,
+        projectId,
+        framework: source.framework,
+        imageTag: source.imageTag,
+      }).catch(async (err) => {
+        console.error(`[deployments] triggerRollback failed for ${deployment.id}:`, err);
+        await patchDeployment(deployment.id, {
+          status: 'failed',
+          errorMessage: friendlyBuildError(err).message,
+          finishedAt: new Date().toISOString(),
+        });
+      });
+
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'deployment.rollback',
+        projectId,
+        targetResourceId: deployment.id,
+        metadata: { rolledBackFrom: source.id },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] deployment.rollback:', err));
+
+      const response: CreateDeploymentResponse = { deployment };
+      ctx.res.json(response, 201);
+    }
+  );
+
+  api.get('/api/deployments/:id', async (ctx: ServerRouteContext) => {
+    const user = requireAuth(ctx);
+    if (!user) return;
+    if (!requirePatScope(ctx, 'read')) return;
+    const id = ctx.params.id as string;
+    const deployment = await getDeployment(id);
+    if (!deployment) {
+      notFound(ctx, `deployment ${id} not found`);
+      return;
+    }
+    // Deployment-scoped route (no projectId in the URL) — re-check access via
+    // the deployment's owning project.
+    const accessUser = await requireProjectAccess(
+      ctx,
+      deployment.projectId,
+      'viewer'
+    );
+    if (!accessUser) return;
+    ctx.res.json(deployment);
+  });
+
+  // POST /api/deployments/:id/cancel — user-initiated cancel of an inflight
+  // deployment. Stops poller, tears down k8s + build job, marks row as failed
+  // with reason "Cancelled by user".
+  api.post('/api/deployments/:id/cancel', async (ctx: ServerRouteContext) => {
+    const user = requireAuth(ctx);
+    if (!user) return;
+    const id = ctx.params.id as string;
+    const deployment = await getDeployment(id);
+    if (!deployment) {
+      notFound(ctx, `deployment ${id} not found`);
+      return;
+    }
+    const accessUser = await requireProjectAccess(
+      ctx,
+      deployment.projectId,
+      'collaborator'
+    );
+    if (!accessUser) return;
+    if (!requirePatScope(ctx, 'deploy')) return;
+    const inflight = deployment.status === 'queued' || deployment.status === 'building' || deployment.status === 'deploying';
+    if (!inflight) {
+      badRequest(ctx, `deployment is not inflight (current status: ${deployment.status})`);
+      return;
+    }
+    const updated = await cancelDeploymentRecord(deployment, 'Cancelled by user');
+    void appendEvent({
+      actorUserId: accessUser.id,
+      actorUsername: accessUser.username,
+      action: 'deployment.cancel',
+      projectId: deployment.projectId,
+      targetResourceId: id,
+      metadata: { fromStatus: deployment.status },
+      ipAddress: clientIp(ctx.req),
+    }).catch((err) => console.error('[audit] deployment.cancel:', err));
+    console.log(`[deployments] cancelled ${id} by user request`);
+    ctx.res.json(updated);
+  });
+
+  // POST /api/projects/:id/deployments/:depId/retry — re-run a failed
+  // deployment. Creates a fresh deployment with the same source info; for
+  // previews, restores prNumber/sha/title/url and uses the preview host.
+  api.post(
+    '/api/projects/:id/deployments/:depId/retry',
+    async (ctx: ServerRouteContext) => {
+      const projectId = ctx.params.id as string;
+      const user = await requireProjectAccess(ctx, projectId, 'collaborator');
+      if (!user) return;
+      if (!requirePatScope(ctx, 'deploy')) return;
+      const sourceDepId = ctx.params.depId as string;
+      const source = await getDeployment(sourceDepId);
+      if (!source || source.projectId !== projectId) {
+        notFound(ctx, `deployment ${sourceDepId} not found`);
+        return;
+      }
+      if (source.status !== 'failed') {
+        badRequest(ctx, `only failed deployments can be retried (current: ${source.status})`);
+        return;
+      }
+
+      const project = await getProject(projectId);
+      if (!project) {
+        notFound(ctx, `project ${projectId} not found`);
+        return;
+      }
+
+      if (source.kind === 'preview' && source.prNumber !== undefined) {
+        // Re-create as a preview deployment pinned to the same sha.
+        const event: PullRequestEvent = {
+          provider: project.gitSource.provider,
+          action: 'synchronize',
+          prNumber: source.prNumber,
+          sha: source.source.sha,
+          title: source.prTitle ?? `Retry of ${source.id}`,
+          url: source.prUrl ?? '',
+        };
+        const redone = await createPreviewDeployment(project, event);
+        void appendEvent({
+          actorUserId: user.id,
+          actorUsername: user.username,
+          action: 'deployment.retry',
+          projectId,
+          targetResourceId: redone.id,
+          metadata: { retriedFrom: source.id, kind: 'preview', prNumber: source.prNumber },
+          ipAddress: clientIp(ctx.req),
+        }).catch((err) => console.error('[audit] deployment.retry:', err));
+        const response: CreateDeploymentResponse = { deployment: redone };
+        ctx.res.json(response, 201);
+        return;
+      }
+
+      // Main deploy: re-create with same sha if we still know it, else 'HEAD'.
+      const sha = source.source.sha && source.source.sha !== 'HEAD' ? source.source.sha : 'HEAD';
+      const redone = await createGitDeployment(project, sha);
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'deployment.retry',
+        projectId,
+        targetResourceId: redone.id,
+        metadata: { retriedFrom: source.id, kind: 'main', sha },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] deployment.retry:', err));
+      const response: CreateDeploymentResponse = { deployment: redone };
+      ctx.res.json(response, 201);
+    }
+  );
+}

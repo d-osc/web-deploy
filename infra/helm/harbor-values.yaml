@@ -1,0 +1,46 @@
+expose:
+  type: ingress
+  tls:
+    enabled: true
+    certSource: secret
+    secret:
+      secretName: harbor-tls
+      notarySecretName: harbor-tls
+  ingress:
+    hosts:
+      core: harbor.127.0.0.1.sslip.io
+    className: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: "0"
+
+externalURL: https://harbor.127.0.0.1.sslip.io:8443
+
+# Disable optional heavy components for MVP
+trivy:
+  enabled: false
+notary:
+  enabled: false
+
+# Persistence (k3d ships local-path as default StorageClass)
+persistence:
+  persistentVolumeClaim:
+    harbor:
+      storageClass: ""
+      size: 5Gi
+    database:
+      storageClass: ""
+      size: 1Gi
+    redis:
+      storageClass: ""
+      size: 1Gi
+    jobservice:
+      storageClass: ""
+      size: 1Gi
+
+# Default admin password (change after first login)
+harborAdminPassword: "Harbor12345"
+
+# IPFS disable
+ipFamily:
+  ipv6:
+    enabled: false

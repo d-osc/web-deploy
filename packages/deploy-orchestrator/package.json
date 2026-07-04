@@ -1,0 +1,16 @@
+{
+  "name": "@web-deploy/deploy-orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@web-deploy/shared-types": "*",
+    "@web-deploy/k8s-client": "*",
+    "@kubernetes/client-node": "^1.0.0"
+  }
+}

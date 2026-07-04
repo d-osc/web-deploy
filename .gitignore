@@ -1,0 +1,28 @@
+node_modules/
+dist/
+build/
+.elit/
+*.log
+.env
+.env.local
+.env.*.local
+
+# Local cluster state
+.kube/
+
+# mkcert certs (generated locally, not committed)
+infra/k3d/*.pem
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+*.tsbuildinfo
+coverage/
