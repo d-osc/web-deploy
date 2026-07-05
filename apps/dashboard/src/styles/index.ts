@@ -449,6 +449,31 @@ export function injectStyles() {
     color: '#444',
     wordBreak: 'break-all',
   });
+  css.addClass('deployment-card__commit', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    marginTop: '6px',
+    fontSize: '12px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('deployment-card__sha', {
+    fontFamily: 'ui-monospace, monospace',
+    background: '#f3f4f6',
+    border: '1px solid #e5e7eb',
+    borderRadius: '3px',
+    padding: '1px 6px',
+    color: '#374151',
+  });
+  css.addClass('deployment-card__commit-msg', {
+    color: '#374151',
+    flex: '1 1 auto',
+    minWidth: '0',
+  });
+  css.addClass('deployment-card__commit-author', {
+    fontSize: '11px',
+    color: '#6b7280',
+  });
   css.addClass('deployment-card__url', {
     display: 'inline-block',
     marginTop: '6px',

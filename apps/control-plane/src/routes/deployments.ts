@@ -13,9 +13,13 @@ import {
   getDeployment,
   saveDeployment,
   patchDeployment,
+  deleteDeployment,
 } from '../db/deployments.ts';
-import { triggerBuild, triggerRollback, triggerPreviewBuild, cancelInflightForProject, cancelDeploymentRecord } from '../build-pipeline.ts';
+import { triggerBuild, triggerRollback, triggerPreviewBuild, cancelInflightForProject, cancelDeploymentRecord, stopPolling } from '../build-pipeline.ts';
 import { friendlyBuildError } from '../build-errors.ts';
+import { teardownDeploy } from '@web-deploy/deploy-orchestrator';
+import { deleteImageTag } from '@web-deploy/build-orchestrator';
+import { deleteJob } from '@web-deploy/k8s-client';
 import {
   requireAuth,
   requirePatScope,
@@ -42,7 +46,9 @@ function badRequest(ctx: ServerRouteContext, message: string): void {
 export async function createGitDeployment(
   project: Project,
   sha: string,
-  source: Deployment['source']['type'] = 'git'
+  source: Deployment['source']['type'] = 'git',
+  /** Optional commit metadata captured from the webhook push payload. */
+  meta?: { commitMessage?: string; commitAuthor?: string }
 ): Promise<Deployment> {
   const deployment: Deployment = {
     id: crypto.randomUUID(),
@@ -52,6 +58,8 @@ export async function createGitDeployment(
       type: source,
       ref: project.gitSource.branch,
       sha,
+      ...(meta?.commitMessage ? { commitMessage: meta.commitMessage } : {}),
+      ...(meta?.commitAuthor ? { commitAuthor: meta.commitAuthor } : {}),
     },
     status: 'queued',
     createdAt: new Date().toISOString(),
@@ -501,6 +509,89 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       }).catch((err) => console.error('[audit] deployment.retry:', err));
       const response: CreateDeploymentResponse = { deployment: redone };
       ctx.res.json(response, 201);
+    }
+  );
+
+  // DELETE /api/projects/:id/deployments/:depId — remove a single deployment.
+  // Tears down k8s (Deployment + Service + Ingress + env Secret), cancels any
+  // inflight build Job, deletes the Harbor image tag, then drops the row from
+  // the DB. Idempotent: re-DELETE on a already-gone deployment returns 404
+  // (matching REST conventions for resource-vanishes-between-GET-and-DELETE).
+  //
+  // Owner-only because this is destructive and irreversible — collaborators
+  // can still Cancel / Retry / Rollback through their dedicated endpoints,
+  // which don't drop the audit trail.
+  //
+  // Edge case: deleting the currently-active main deployment leaves the
+  // project-stable Service pointing at a non-existent deployment → 503 until
+  // the user clicks Deploy (creates a new main deploy) or Rollback on an
+  // older ready deploy. We don't auto-rollback here because the user might
+  // be intentionally starting fresh; the deploy button is one click away.
+  api.delete(
+    '/api/projects/:id/deployments/:depId',
+    async (ctx: ServerRouteContext) => {
+      const projectId = ctx.params.id as string;
+      const user = await requireProjectAccess(ctx, projectId, 'owner');
+      if (!user) return;
+      if (!requirePatScope(ctx, 'write')) return;
+      const depId = ctx.params.depId as string;
+      const deployment = await getDeployment(depId);
+      if (!deployment || deployment.projectId !== projectId) {
+        notFound(ctx, `deployment ${depId} not found`);
+        return;
+      }
+
+      const BUILD_NAMESPACE = process.env.BUILD_NAMESPACE ?? 'web-deploy-build';
+
+      // Stop any inflight poller first so it doesn't try to read k8s state
+      // after we've torn the resources down.
+      stopPolling(depId);
+
+      // Tear down k8s workloads (idempotent — deleteIngress/Service/etc.
+      // return null on 404). Skip if the deployment never reached k8s (e.g.
+      // failed at build stage with no k8sDeployment recorded).
+      if (deployment.k8sDeployment) {
+        await teardownDeploy(depId).catch((err) =>
+          console.error(`[deployments] teardownDeploy ${depId}:`, err)
+        );
+      }
+      // Cancel the build Job if it exists. deleteJob is idempotent.
+      if (deployment.jobName) {
+        await deleteJob(BUILD_NAMESPACE, deployment.jobName).catch((err) =>
+          console.error(`[deployments] deleteJob ${deployment.jobName}:`, err)
+        );
+      }
+      // Drop the Harbor image tag (one specific deployment's image, not the
+      // whole repo). Idempotent — 404 means the tag was never pushed or
+      // already removed by Harbor GC.
+      if (deployment.imageTag) {
+        await deleteImageTag(projectId, depId).catch((err) =>
+          console.error(`[deployments] deleteImageTag ${projectId}/${depId}:`, err)
+        );
+      }
+
+      // Drop the deployment row from the DB. Idempotent.
+      await deleteDeployment(depId);
+
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'deployment.delete',
+        projectId,
+        targetResourceId: depId,
+        metadata: {
+          status: deployment.status,
+          kind: deployment.kind ?? 'main',
+          hadK8s: Boolean(deployment.k8sDeployment),
+          hadJob: Boolean(deployment.jobName),
+          hadImage: Boolean(deployment.imageTag),
+        },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] deployment.delete:', err));
+      console.log(`[deployments] deleted ${depId} (was ${deployment.status})`);
+
+      ctx.res.writeHead(204);
+      ctx.res.end();
     }
   );
 }

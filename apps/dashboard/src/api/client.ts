@@ -11,6 +11,7 @@ import type {
   DomainListResponse,
   WebhookConfig,
   RotateWebhookSecretResponse,
+  ProvisionWebhookResponse,
   VcsTokenStatus,
   NotificationStatus,
   PublicConfigResponse,
@@ -414,6 +415,11 @@ export const api = {
     );
     return r.deployment;
   },
+  deleteDeployment: (projectId: string, deploymentId: string) =>
+    apiFetch<void>(
+      `/api/projects/${projectId}/deployments/${deploymentId}`,
+      { method: 'DELETE' }
+    ),
   getDeployment: (id: string) => apiFetch<Deployment>(`/api/deployments/${id}`),
   listEnvVars: async (projectId: string): Promise<EnvVarListItem[]> => {
     const r = await apiFetch<EnvVarListResponse>(
@@ -462,6 +468,31 @@ export const api = {
     );
     return r.secret;
   },
+  /**
+   * Use the calling user's stored GitHub OAuth token (from the "Import from
+   * GitHub" flow) to register a push webhook on their GitHub repo via the
+   * GitHub REST API. Idempotent: if a webhook with the same payload URL
+   * already exists, returns `deduped: true` and leaves it alone.
+   *
+   * `publicUrl` MUST be reachable from GitHub's webhook delivery service —
+   * in dev, that means a tunnel URL (cloudflared/ngrok), NOT localhost.
+   * The server appends `/api/projects/:id/webhook` to the provided origin.
+   *
+   * Server-side errors map to ApiError.code:
+   *   - 'github_not_connected' → no stored token; user must do Import flow once
+   *   - 'token_decrypt_failed' → stored token corrupted; reconnect
+   *   - 'invalid_public_url' → body.publicUrl missing or malformed
+   *   - 'repo_not_github'    → project's gitSource.provider != 'github'
+   *   - 'github_api_failed'  → GitHub rejected (auth, repo not found, 422...)
+   */
+  provisionGitHubWebhook: (
+    projectId: string,
+    publicUrl: string
+  ): Promise<ProvisionWebhookResponse> =>
+    apiFetch<ProvisionWebhookResponse>(
+      `/api/projects/${projectId}/webhook/provision`,
+      { method: 'POST', body: JSON.stringify({ publicUrl }) }
+    ),
   getVcsTokenStatus: (projectId: string) =>
     apiFetch<VcsTokenStatus>(`/api/projects/${projectId}/vcs-token`),
   setVcsToken: (projectId: string, token: string) =>

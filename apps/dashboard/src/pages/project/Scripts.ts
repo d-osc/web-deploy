@@ -1,8 +1,14 @@
 import { div, h2, p, button, input, label, span } from 'elit/el';
-import { reactive, createState } from 'elit/state';
+import { reactive, createState, bindValue } from 'elit/state';
 import type { VNode } from 'elit';
 import type { Project } from '@web-deploy/shared-types';
 import { api } from '../../api/client.ts';
+
+/**
+ * Internal State<T> type — elit/state doesn't export `State` directly, so we
+ * derive it from createState via ReturnType. Same pattern as EnvVars.ts.
+ */
+type State<T> = ReturnType<typeof createState<T>>;
 
 type ScriptsState =
   | { kind: 'loading' }
@@ -10,14 +16,14 @@ type ScriptsState =
   | { kind: 'ready' };
 
 /**
- * One row in the editable scripts table. `name` is the script key (e.g.
- * "start", "build", "dev"), `value` is the command string. Reuses the envvar
- * row layout — same input/spacing — but adds two radio columns for picking
- * which script runs at build and start.
+ * One row in the editable scripts table. Each field is its own state cell so
+ * `bindValue` can update the DOM directly without re-rendering the parent
+ * (which would steal focus on every keystroke). See EnvVars.ts for the
+ * detailed rationale — same pattern.
  */
 interface ScriptDraftRow {
-  name: string;
-  value: string;
+  name: State<string>;
+  value: State<string>;
 }
 
 /**
@@ -28,19 +34,10 @@ interface ScriptDraftRow {
  */
 const SCRIPT_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_:-]*$/;
 
-/**
- * "Skip build" sentinel. Stored as a regular string on the buildScript
- * state but rendered as a radio at the top of the column. Server treats
- * '' as "no build step".
- */
+/** "Skip build" sentinel — empty string means "no build step". */
 const SKIP_BUILD = '';
 
-/**
- * "Skip install" sentinel. Same shape as SKIP_BUILD — empty string means
- * "no extra install step, just the engine default (npm ci / bun install)".
- * The engine's native install always runs; this only controls whether an
- * ADDITIONAL `npm run <installScript>` runs after it.
- */
+/** "Skip install" sentinel — empty string means "no extra install step". */
 const SKIP_INSTALL = '';
 
 /**
@@ -56,16 +53,21 @@ const SKIP_INSTALL = '';
  *
  * Save sends the FULL final scripts object (not a diff). Server replaces
  * package.json's scripts field wholesale at build time.
+ *
+ * Unavailable state: git-sourced projects don't extract detectedScripts
+ * (would need a clone at create time). For those, we hide the entire
+ * editor and the Add-script button — only the heading + a "not available
+ * for git projects" message is shown.
  */
 export function ScriptsPage(props: { projectId: string }): VNode {
   const { projectId } = props;
   const state = createState<ScriptsState>({ kind: 'loading' });
-  const draft = createState<ScriptDraftRow[]>([]);
-  /** Name of the script selected as the runtime entrypoint. Always a key in draft. */
+  const rows = createState<ScriptDraftRow[]>([]);
+  /** Name of the script selected as the runtime entrypoint. Always a key in rows. */
   const startScript = createState<string>('start');
   /**
    * Name of the script selected for the build step, or '' to skip build.
-   * Must be either '' or a key in draft when saving.
+   * Must be either '' or a key in rows when saving.
    */
   const buildScript = createState<string>('build');
   /**
@@ -81,7 +83,10 @@ export function ScriptsPage(props: { projectId: string }): VNode {
 
   function syncFromServer(project: Project): void {
     const source = project.customScripts ?? project.detectedScripts ?? {};
-    draft.value = Object.entries(source).map(([name, value]) => ({ name, value }));
+    rows.value = Object.entries(source).map(([name, value]) => ({
+      name: createState(name),
+      value: createState(value),
+    }));
     startScript.value = project.startScript ?? 'start';
     buildScript.value = project.buildScript ?? (source.build ? 'build' : SKIP_BUILD);
     installScript.value = project.installScript ?? SKIP_INSTALL;
@@ -111,60 +116,36 @@ export function ScriptsPage(props: { projectId: string }): VNode {
   }
 
   function addRow(): void {
-    draft.value = [...draft.value, { name: '', value: '' }];
+    rows.value = [
+      ...rows.value,
+      { name: createState(''), value: createState('') },
+    ];
   }
 
   function removeRow(index: number): void {
-    const removed = draft.value[index];
-    const next = draft.value.filter((_, i) => i !== index);
-    draft.value = next;
+    const removed = rows.value[index];
+    const next = rows.value.filter((_, i) => i !== index);
+    rows.value = next;
     // If we just removed the row selected for start/build/install, fall back
     // to sensible defaults so the radios never point at a missing row.
-    if (removed && startScript.value === removed.name) {
-      startScript.value = next[0]?.name ?? '';
+    if (removed && startScript.value === removed.name.value) {
+      startScript.value = next[0]?.name.value ?? '';
     }
-    if (removed && buildScript.value === removed.name) {
-      buildScript.value = next.find((r) => r.name === 'build')?.name ?? SKIP_BUILD;
+    if (removed && buildScript.value === removed.name.value) {
+      buildScript.value = next.find((r) => r.name.value === 'build')?.name.value ?? SKIP_BUILD;
     }
-    if (removed && installScript.value === removed.name) {
+    if (removed && installScript.value === removed.name.value) {
       installScript.value = SKIP_INSTALL;
     }
   }
 
-  function updateName(index: number, name: string): void {
-    const old = draft.value[index];
-    if (!old) return;
-    draft.value = draft.value.map((row, i) => (i === index ? { ...row, name } : row));
-    // Keep radio selections pointing at the renamed row. Without this the
-    // radios would still reference the old name and look detached.
-    if (startScript.value === old.name) startScript.value = name;
-    if (buildScript.value === old.name) buildScript.value = name;
-    if (installScript.value === old.name) installScript.value = name;
-  }
-
-  function updateValue(index: number, value: string): void {
-    draft.value = draft.value.map((row, i) => (i === index ? { ...row, value } : row));
-  }
-
-  function pickStart(name: string): void {
-    startScript.value = name;
-  }
-
-  function pickBuild(name: string): void {
-    buildScript.value = name;
-  }
-
-  function pickInstall(name: string): void {
-    installScript.value = name;
-  }
-
   async function onSave() {
     if (saving.value) return;
-    const rows = draft.value;
+    const currentRows = rows.value;
     const customScripts: Record<string, string> = {};
-    for (const row of rows) {
-      const name = row.name.trim();
-      const value = row.value;
+    for (const row of currentRows) {
+      const name = row.name.value.trim();
+      const value = row.value.value;
       if (!name) {
         message.value = {
           kind: 'error',
@@ -199,8 +180,6 @@ export function ScriptsPage(props: { projectId: string }): VNode {
       }
       customScripts[name] = value;
     }
-    // startScript must point at an existing row (unless there are zero rows,
-    // which we reject separately below — there's no valid start with no scripts).
     if (Object.keys(customScripts).length === 0) {
       message.value = {
         kind: 'error',
@@ -256,28 +235,36 @@ export function ScriptsPage(props: { projectId: string }): VNode {
     reactive(state, (s) => {
       if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
       if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
-      return div(
-        div(
-          { className: 'page__header page__header--compact' },
-          h2({ className: 'detail__heading' }, 'Scripts'),
-          button({ className: 'btn', onclick: addRow }, 'Add script')
-        ),
-        p(
-          { className: 'muted' },
-          'Edit the package.json scripts that run at install, build, and startup. Pick one script as the runtime entrypoint (Start), and optionally one each for the install and build steps — or skip them entirely. Save before deploying.'
-        ),
-        reactive(unavailable, (isUnavailable) =>
-          isUnavailable
-            ? p(
-                { className: 'muted' },
-                'Script editing is only available for projects uploaded as a zip. Git-sourced projects use the scripts in their repository directly.'
-              )
-            : div()
-        ),
-        reactive(unavailable, (isUnavailable) => {
-          if (isUnavailable) return div();
-          return reactive(draft, (rows) => {
-            if (rows.length === 0) {
+      return reactive(unavailable, (isUnavailable) => {
+        // Git-sourced (or legacy) projects: no detectedScripts means there's
+        // nothing to edit. Show only the heading + explanatory message.
+        // Hiding the Add-script button here is important — without this,
+        // clicking Add-script on a git project silently no-ops (rows state
+        // updates but the editor is hidden) and looks broken.
+        if (isUnavailable) {
+          return div(
+            div(
+              { className: 'page__header page__header--compact' },
+              h2({ className: 'detail__heading' }, 'Scripts')
+            ),
+            p(
+              { className: 'muted' },
+              'Script editing is only available for projects uploaded as a zip. Git-sourced projects use the scripts in their repository directly.'
+            )
+          );
+        }
+        return div(
+          div(
+            { className: 'page__header page__header--compact' },
+            h2({ className: 'detail__heading' }, 'Scripts'),
+            button({ className: 'btn', onclick: addRow }, 'Add script')
+          ),
+          p(
+            { className: 'muted' },
+            'Edit the package.json scripts that run at install, build, and startup. Pick one script as the runtime entrypoint (Start), and optionally one each for the install and build steps — or skip them entirely. Save before deploying.'
+          ),
+          reactive(rows, (rowList) => {
+            if (rowList.length === 0) {
               return p(
                 { className: 'muted' },
                 'No scripts yet. Click "Add script" to define one.'
@@ -296,63 +283,13 @@ export function ScriptsPage(props: { projectId: string }): VNode {
                 span({ className: 'scripts__col scripts__col--value' }, 'Command'),
                 span({ className: 'scripts__col scripts__col--action' }, '')
               ),
-              ...rows.map((row, i) =>
-                div(
-                  { className: 'envvar__row' },
-                  div(
-                    { className: 'scripts__radio-cell' },
-                    input({
-                      type: 'radio',
-                      name: 'install-script',
-                      className: 'scripts__radio',
-                      checked: installScript.value === row.name,
-                      onchange: () => pickInstall(row.name),
-                      title: 'Run this script after the default install (npm ci / bun install)',
-                    })
-                  ),
-                  div(
-                    { className: 'scripts__radio-cell' },
-                    input({
-                      type: 'radio',
-                      name: 'build-script',
-                      className: 'scripts__radio',
-                      checked: buildScript.value === row.name,
-                      onchange: () => pickBuild(row.name),
-                      title: 'Run this script during the build step',
-                    })
-                  ),
-                  div(
-                    { className: 'scripts__radio-cell' },
-                    input({
-                      type: 'radio',
-                      name: 'start-script',
-                      className: 'scripts__radio',
-                      checked: startScript.value === row.name,
-                      onchange: () => pickStart(row.name),
-                      title: 'Run this script at startup',
-                    })
-                  ),
-                  input({
-                    className: 'envvar__input envvar__key scripts__name-input',
-                    type: 'text',
-                    value: row.name,
-                    placeholder: 'script-name',
-                    oninput: (e: Event) => updateName(i, (e.target as HTMLInputElement).value),
-                  }),
-                  input({
-                    className: 'envvar__input envvar__value',
-                    type: 'text',
-                    value: row.value,
-                    placeholder: 'command (e.g. node server.js)',
-                    oninput: (e: Event) => updateValue(i, (e.target as HTMLInputElement).value),
-                  }),
-                  button(
-                    {
-                      className: 'btn envvar__remove',
-                      onclick: () => removeRow(i),
-                    },
-                    'Remove'
-                  )
+              ...rowList.map((row, i) =>
+                renderScriptRow(
+                  row,
+                  () => removeRow(i),
+                  startScript,
+                  buildScript,
+                  installScript
                 )
               ),
               // Skip options sit below the rows so they read as a
@@ -361,27 +298,35 @@ export function ScriptsPage(props: { projectId: string }): VNode {
               // order matches the header: Install / Build / (empty for Start).
               div(
                 { className: 'envvar__row scripts__skip-row' },
-                div(
-                  { className: 'scripts__radio-cell' },
-                  input({
-                    type: 'radio',
-                    name: 'install-script',
-                    className: 'scripts__radio',
-                    checked: installScript.value === SKIP_INSTALL,
-                    onchange: () => pickInstall(SKIP_INSTALL),
-                    title: 'Skip the extra install step (engine default install still runs)',
-                  })
+                reactive(installScript, (sel) =>
+                  div(
+                    { className: 'scripts__radio-cell' },
+                    input({
+                      type: 'radio',
+                      name: 'install-script',
+                      className: 'scripts__radio',
+                      checked: sel === SKIP_INSTALL,
+                      onchange: () => {
+                        installScript.value = SKIP_INSTALL;
+                      },
+                      title: 'Skip the extra install step (engine default install still runs)',
+                    })
+                  )
                 ),
-                div(
-                  { className: 'scripts__radio-cell' },
-                  input({
-                    type: 'radio',
-                    name: 'build-script',
-                    className: 'scripts__radio',
-                    checked: buildScript.value === SKIP_BUILD,
-                    onchange: () => pickBuild(SKIP_BUILD),
-                    title: 'Skip the build step entirely',
-                  })
+                reactive(buildScript, (sel) =>
+                  div(
+                    { className: 'scripts__radio-cell' },
+                    input({
+                      type: 'radio',
+                      name: 'build-script',
+                      className: 'scripts__radio',
+                      checked: sel === SKIP_BUILD,
+                      onchange: () => {
+                        buildScript.value = SKIP_BUILD;
+                      },
+                      title: 'Skip the build step entirely',
+                    })
+                  )
                 ),
                 div({ className: 'scripts__radio-cell' }, ''),
                 label(
@@ -390,34 +335,132 @@ export function ScriptsPage(props: { projectId: string }): VNode {
                 )
               )
             );
-          });
-        }),
-        reactive(message, (msg) =>
-          msg
-            ? p(
-                { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                msg.text
-              )
-            : div()
-        ),
-        reactive(unavailable, (isUnavailable) =>
-          isUnavailable
-            ? div()
-            : div(
-                { className: 'envvar__actions' },
-                reactive(saving, (s) =>
-                  button(
-                    {
-                      className: 'btn btn--primary',
-                      onclick: onSave,
-                      disabled: s,
-                    },
-                    s ? 'Saving…' : 'Save scripts'
-                  )
+          }),
+          reactive(message, (msg) =>
+            msg
+              ? p(
+                  { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
+                  msg.text
                 )
+              : div()
+          ),
+          div(
+            { className: 'envvar__actions' },
+            reactive(saving, (sv) =>
+              button(
+                {
+                  className: 'btn btn--primary',
+                  onclick: onSave,
+                  disabled: sv,
+                },
+                sv ? 'Saving…' : 'Save scripts'
               )
-        )
-      );
+            )
+          )
+        );
+      });
     })
+  );
+}
+
+/**
+ * Render one editable script row. Each radio cell is wrapped in its own
+ * `reactive()` so clicking a radio (which mutates startScript/buildScript/
+ * installScript) actually re-renders the radios to reflect the new selection.
+ *
+ * Name input is the tricky bit: we DON'T use bindValue because we also need
+ * to sync radio selections when the user renames a selected row (otherwise
+ * startScript could point at a name that no longer exists in the rows). The
+ * manual oninput handler captures the old name BEFORE updating state, then
+ * follows the rename through start/build/install if needed. No reactive()
+ * watches `row.name`, so updating its value doesn't trigger a parent
+ * re-render — focus is preserved across keystrokes.
+ *
+ * Value input uses plain bindValue — no radio-sync needed there.
+ */
+function renderScriptRow(
+  row: ScriptDraftRow,
+  onRemove: () => void,
+  startScript: State<string>,
+  buildScript: State<string>,
+  installScript: State<string>
+): VNode {
+  return div(
+    { className: 'envvar__row' },
+    reactive(installScript, (sel) =>
+      div(
+        { className: 'scripts__radio-cell' },
+        input({
+          type: 'radio',
+          name: 'install-script',
+          className: 'scripts__radio',
+          checked: sel === row.name.value,
+          onchange: () => {
+            installScript.value = row.name.value;
+          },
+          title: 'Run this script after the default install (npm ci / bun install)',
+        })
+      )
+    ),
+    reactive(buildScript, (sel) =>
+      div(
+        { className: 'scripts__radio-cell' },
+        input({
+          type: 'radio',
+          name: 'build-script',
+          className: 'scripts__radio',
+          checked: sel === row.name.value,
+          onchange: () => {
+            buildScript.value = row.name.value;
+          },
+          title: 'Run this script during the build step',
+        })
+      )
+    ),
+    reactive(startScript, (sel) =>
+      div(
+        { className: 'scripts__radio-cell' },
+        input({
+          type: 'radio',
+          name: 'start-script',
+          className: 'scripts__radio',
+          checked: sel === row.name.value,
+          onchange: () => {
+            startScript.value = row.name.value;
+          },
+          title: 'Run this script at startup',
+        })
+      )
+    ),
+    input({
+      className: 'envvar__input envvar__key scripts__name-input',
+      type: 'text',
+      placeholder: 'script-name',
+      value: row.name.value,
+      oninput: (e: Event) => {
+        const next = (e.target as HTMLInputElement).value;
+        const old = row.name.value;
+        row.name.value = next;
+        // Follow the rename through radio selections — otherwise renaming
+        // "start" to "go" would leave startScript pointing at the stale
+        // name "start" and validation would fail on save.
+        if (startScript.value === old) startScript.value = next;
+        if (buildScript.value === old) buildScript.value = next;
+        if (installScript.value === old) installScript.value = next;
+      },
+    }),
+    input({
+      className: 'envvar__input envvar__value',
+      type: 'text',
+      placeholder: 'command (e.g. node server.js)',
+      ...bindValue(row.value),
+    }),
+    button(
+      {
+        className: 'btn envvar__remove',
+        onclick: onRemove,
+      },
+      'Remove'
+    )
   );
 }

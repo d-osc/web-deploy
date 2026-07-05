@@ -191,6 +191,26 @@ export async function createService(
   return core().createNamespacedService({ namespace, body: service });
 }
 
+export async function getService(
+  namespace: string,
+  name: string
+): Promise<V1Service | null> {
+  try {
+    return await core().readNamespacedService({ name, namespace });
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
+export async function replaceService(
+  namespace: string,
+  name: string,
+  service: V1Service
+): Promise<V1Service> {
+  return core().replaceNamespacedService({ name, namespace, body: service });
+}
+
 export async function deleteService(namespace: string, name: string): Promise<void> {
   try {
     await core().deleteNamespacedService({ name, namespace });
@@ -205,6 +225,18 @@ export async function createIngress(
   ingress: V1Ingress
 ): Promise<V1Ingress> {
   return networking().createNamespacedIngress({ namespace, body: ingress });
+}
+
+export async function getIngress(
+  namespace: string,
+  name: string
+): Promise<V1Ingress | null> {
+  try {
+    return await networking().readNamespacedIngress({ name, namespace });
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
 }
 
 export async function deleteIngress(namespace: string, name: string): Promise<void> {

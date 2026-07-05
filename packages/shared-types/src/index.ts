@@ -158,6 +158,17 @@ export interface Project {
    */
   ownerId?: string;
   createdAt: string;
+  /**
+   * Stable per-project URL that always routes to the most recent ready
+   * main-branch deployment — `<projectId>.<APPS_BASE_DOMAIN>` (e.g.,
+   * `34353d4c.127.0.0.1.sslip.io`). Computed from the project id + the
+   * control plane's `APPS_BASE_DOMAIN` env var, so it's stable across redeploys.
+   *
+   * Returns 503 until the first successful deploy (the stable Service exists
+   * but its selector is empty). Set by the control plane when serializing the
+   * project for API responses; not persisted in db/projects.ts.
+   */
+  stableUrl?: string;
 }
 
 export type DeploymentKind = 'main' | 'preview';
@@ -176,7 +187,24 @@ export interface Deployment {
   id: string;
   projectId: string;
   framework: string;
-  source: { type: DeploymentSource; ref: string; sha: string };
+  source: {
+    type: DeploymentSource;
+    ref: string;
+    sha: string;
+    /**
+     * Head commit message (first line / subject) for git-sourced deploys.
+     * Captured at webhook delivery time so the dashboard can show "what was
+     * deployed" without an extra API round-trip. Undefined for zip deploys
+     * and legacy git deploys created before this field shipped.
+     */
+    commitMessage?: string;
+    /**
+     * Commit author display name. GitHub sends this in
+     * `commits[].author.name` (or `head_commit.author.name`); GitLab via
+     * `commits[].author.name` too. Stored verbatim.
+     */
+    commitAuthor?: string;
+  };
   status: DeploymentStatus;
   kind?: DeploymentKind;
   /** PR number for kind='preview'. */
@@ -217,6 +245,22 @@ export interface WebhookConfig {
 
 export interface RotateWebhookSecretResponse {
   secret: string;
+}
+
+/**
+ * Response from `POST /api/projects/:id/webhook/provision` — calls GitHub's
+ * webhook API on the user's behalf using their stored OAuth token. `deduped`
+ * is true when an existing webhook with the same payload URL was found and
+ * left alone (idempotent re-runs of the same setup).
+ */
+export interface ProvisionWebhookResponse {
+  ok: true;
+  deduped: boolean;
+  /** GitHub's numeric hook id — useful for deleting via their API later. */
+  githubHookId: number;
+  url: string;
+  events: string[];
+  active: boolean;
 }
 
 export interface VcsTokenStatus {
@@ -612,6 +656,7 @@ export type AuditAction =
   | 'deployment.cancel'
   | 'deployment.retry'
   | 'deployment.rollback'
+  | 'deployment.delete'
   // members + invitations
   | 'member.invite'
   | 'member.accept'
@@ -629,6 +674,8 @@ export type AuditAction =
   | 'env_var.set'
   // webhooks
   | 'webhook.rotate_secret'
+  | 'webhook.provision'
+  | 'webhook.delivery_unsigned'
   // vcs tokens
   | 'vcs_token.set'
   | 'vcs_token.unset'

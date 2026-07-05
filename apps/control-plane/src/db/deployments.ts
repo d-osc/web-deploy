@@ -77,6 +77,22 @@ export async function deleteDeploymentsByProject(projectId: string): Promise<num
   return all.length - kept.length;
 }
 
+/**
+ * Remove a single deployment row by id. Used by the per-deployment delete
+ * endpoint (DELETE /api/projects/:id/deployments/:depId) so users can prune
+ * old deploys individually without nuking the whole project.
+ *
+ * Returns true if the row existed and was removed, false if it wasn't found
+ * (idempotent — caller can treat either as success).
+ */
+export async function deleteDeployment(id: string): Promise<boolean> {
+  const all = await listDeployments();
+  const kept = all.filter((d) => d.id !== id);
+  if (kept.length === all.length) return false;
+  await saveAll(kept);
+  return true;
+}
+
 export async function getDeployment(id: string): Promise<Deployment | null> {
   const all = await listDeployments();
   return all.find((d) => d.id === id) ?? null;

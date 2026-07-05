@@ -1,7 +1,10 @@
 import {
   createDeployment,
   createService,
+  getService,
+  replaceService,
   createIngress,
+  getIngress,
   createSecret,
   deleteDeployment,
   deleteService,
@@ -13,6 +16,8 @@ import {
   createAppDeploymentManifest,
   createAppServiceManifest,
   createAppIngressManifest,
+  createProjectStableServiceManifest,
+  createProjectStableIngressManifest,
 } from './manifests.ts';
 
 const APPS_NAMESPACE = process.env.APPS_NAMESPACE ?? 'web-deploy-apps';
@@ -146,5 +151,123 @@ export async function teardownDeploy(deploymentId: string): Promise<void> {
     deleteService(APPS_NAMESPACE, name),
     deleteDeployment(APPS_NAMESPACE, name),
     deleteSecret(APPS_NAMESPACE, `env-app-${deploymentId}`),
+  ]);
+}
+
+// ─── Project-stable routing ────────────────────────────────────────────────
+//
+// See manifests.ts for the design. Public surface: `projectStableUrl` lets
+// callers compute the stable URL from the projectId without touching k8s
+// (used to surface on the dashboard even before the first deploy succeeds),
+// and `applyProjectStableRouting` is the side-effectful "point the stable
+// Service at deployment X" call, invoked once per successful main-branch deploy.
+
+export function projectStableUrl(projectId: string): string {
+  return `http://${projectId}.${APPS_BASE_DOMAIN}:8080/`;
+}
+
+/**
+ * Idempotent: ensure the project's stable Service + Ingress exist, then point
+ * the stable Service at the freshly-ready deployment by patching its selector.
+ * Safe to call on every deploy — the Ingress is only created once (its host is
+ * fixed per-project), and the Service selector is a cheap PUT.
+ *
+ * We look up the deployment's container port via the framework map (same logic
+ * as startDeploy) so the stable Service's targetPort matches what the
+ * deployment's pod actually listens on.
+ */
+export async function applyProjectStableRouting(
+  projectId: string,
+  deploymentId: string,
+  framework: string
+): Promise<{ url: string }> {
+  const containerPort = frameworkPort(framework);
+  const host = `${projectId}.${APPS_BASE_DOMAIN}`;
+  const stableServiceName = `app-${projectId}-stable`;
+  const stableIngressName = `app-${projectId}-stable`;
+
+  // Selector that points traffic at the freshly-ready deployment. Matches the
+  // labels stamped on the deployment's pod template (LABELS in manifests.ts).
+  const targetSelector = {
+    'app.kubernetes.io/managed-by': 'web-deploy',
+    'web-deploy/project-id': projectId,
+    'web-deploy/deployment-id': deploymentId,
+  };
+
+  // Read-modify-write so we don't blow away labels/metadata that k8s or other
+  // controllers may have added. If the Service doesn't exist yet (first deploy
+  // for this project), create it with the patched selector already applied.
+  const existingService = await getService(APPS_NAMESPACE, stableServiceName);
+  if (existingService) {
+    const patched: typeof existingService = {
+      ...existingService,
+      spec: {
+        ...(existingService.spec ?? {}),
+        // Override the port too in case the framework changed since last deploy
+        // (e.g., static → next switches port 80 → 4000). Cheap and correct.
+        selector: targetSelector,
+        ports: [{ port: 80, targetPort: containerPort, protocol: 'TCP' }],
+      },
+    };
+    try {
+      await replaceService(APPS_NAMESPACE, stableServiceName, patched);
+    } catch (err) {
+      console.error(
+        `[deploy-orchestrator] replaceService(stable) failed for project ${projectId}:`,
+        err
+      );
+      throw err;
+    }
+  } else {
+    const fresh = createProjectStableServiceManifest({
+      projectId,
+      namespace: APPS_NAMESPACE,
+      containerPort,
+    });
+    // Stamp the target selector on the just-created empty selector so the
+    // first deploy is immediately routable.
+    fresh.spec!.selector = targetSelector;
+    try {
+      await createService(APPS_NAMESPACE, fresh);
+    } catch (err) {
+      console.error(
+        `[deploy-orchestrator] createService(stable) failed for project ${projectId}:`,
+        err
+      );
+      throw err;
+    }
+  }
+
+  // Ingress host never changes per-project, so only create if missing.
+  const existingIngress = await getIngress(APPS_NAMESPACE, stableIngressName);
+  if (!existingIngress) {
+    const ingressManifest = createProjectStableIngressManifest({
+      projectId,
+      namespace: APPS_NAMESPACE,
+      host,
+    });
+    try {
+      await createIngress(APPS_NAMESPACE, ingressManifest);
+    } catch (err) {
+      console.error(
+        `[deploy-orchestrator] createIngress(stable) failed for project ${projectId}:`,
+        err
+      );
+      throw err;
+    }
+  }
+
+  return { url: `http://${host}:8080/` };
+}
+
+/**
+ * Tear down the project-stable Service + Ingress. Called when a project is
+ * deleted entirely. Safe to call even if the resources were never created.
+ */
+export async function teardownProjectStableRouting(projectId: string): Promise<void> {
+  const name = `app-${projectId}-stable`;
+  await Promise.all([
+    deleteIngress(APPS_NAMESPACE, name),
+    deleteService(APPS_NAMESPACE, name),
   ]);
 }

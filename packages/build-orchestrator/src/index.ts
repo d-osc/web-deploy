@@ -1,6 +1,7 @@
 import { createJob } from '@web-deploy/k8s-client';
 import { getDockerfile, supportedFrameworks } from './frameworks/index.ts';
 import { createBuildJobManifest } from './job-manifest.ts';
+import { deleteProjectRepository, deleteImageTag } from './harbor.ts';
 import type { Engine, GitProvider, ProjectSourceKind } from '@web-deploy/shared-types';
 
 const HARBOR_HOST = process.env.HARBOR_HOST ?? 'harbor-core.harbor.svc.cluster.local:80';
@@ -161,3 +162,7 @@ export async function startBuild(input: StartBuildInput): Promise<StartBuildResu
 
   return { jobName, imageTag };
 }
+
+// Re-export Harbor API helpers so callers (control-plane cascade delete) can
+// reach them via '@web-deploy/build-orchestrator' without poking into ./harbor.ts.
+export { deleteProjectRepository, deleteImageTag };

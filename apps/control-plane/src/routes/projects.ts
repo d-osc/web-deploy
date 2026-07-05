@@ -18,7 +18,8 @@ import { deleteVcsToken } from '../db/vcs-tokens.ts';
 import { deleteNotificationConfig } from '../db/notifications.ts';
 import { stopPollersForProject } from '../build-pipeline.ts';
 import { createZipDeployment } from './deployments.ts';
-import { teardownDeploy } from '@web-deploy/deploy-orchestrator';
+import { teardownDeploy, teardownProjectStableRouting } from '@web-deploy/deploy-orchestrator';
+import { deleteProjectRepository } from '@web-deploy/build-orchestrator';
 import { deleteJob, deleteCertificate } from '@web-deploy/k8s-client';
 import { certNameFor } from '../domain-pipeline.ts';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
@@ -83,6 +84,18 @@ async function backfillScriptsIfMissing(project: Project): Promise<Project> {
 
 const ALLOWED_FRAMEWORKS = ['static', 'next', 'vite', 'elit'];
 const ALLOWED_ENGINES: Engine[] = ['node', 'deno', 'bun'];
+
+/**
+ * Stamp the project-stable URL onto a Project before serializing for API
+ * responses. The URL is derivable from projectId + APPS_BASE_DOMAIN (the
+ * control plane env var), so we don't persist it — every response computes
+ * it on the fly. Keep this consistent with
+ * `projectStableUrl()` in deploy-orchestrator.
+ */
+function withStableUrl(project: Project): Project {
+  const base = process.env.APPS_BASE_DOMAIN ?? '127.0.0.1.sslip.io';
+  return { ...project, stableUrl: `http://${project.id}.${base}:8080/` };
+}
 
 /**
  * npm script-name rules: letters/digits/underscore/dash/colon, must start with
@@ -292,7 +305,9 @@ export function registerProjectRoutes(api: ServerRouter): void {
             view.ids?.has(p.id) ||
             (p.ownerId ? p.ownerId === user.id : false)
         );
-    const response: ProjectListResponse = { projects };
+    const response: ProjectListResponse = {
+      projects: projects.map(withStableUrl),
+    };
     ctx.res.json(response);
   });
 
@@ -389,7 +404,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.create:', err));
-    ctx.res.json(project, 201);
+    ctx.res.json(withStableUrl(project), 201);
   });
 
   // ─── Zip upload ────────────────────────────────────────────────────────
@@ -728,7 +743,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     // Lazy backfill for zip projects created before the scripts-editor
     // feature. Returns the project unchanged for non-zip projects.
     const withScripts = await backfillScriptsIfMissing(project);
-    ctx.res.json(withScripts);
+    ctx.res.json(withStableUrl(withScripts));
   });
 
   api.patch('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -803,7 +818,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
         body!.repo && `repo=${body!.repo}`,
       ].filter(Boolean).join(', ') || 'no-op'}`
     );
-    ctx.res.json(updated);
+    ctx.res.json(withStableUrl(updated));
   });
 
   // ─── Scripts override ─────────────────────────────────────────────────
@@ -894,7 +909,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     console.log(
       `[projects] scripts updated for ${id}: ${Object.keys(sanitizedScripts).length} scripts, start=${startScript}, build=${buildScript ?? '(skip)'}, install=${installScript ?? '(default)'}`
     );
-    ctx.res.json(updated);
+    ctx.res.json(withStableUrl(updated));
   });
 
   api.put('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -938,7 +953,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       metadata: { method: 'PUT', name: updated.name, framework: updated.framework, engine: updated.engine },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.update (PUT):', err));
-    ctx.res.json(updated);
+    ctx.res.json(withStableUrl(updated));
   });
 
   api.delete('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -966,13 +981,15 @@ export function registerProjectRoutes(api: ServerRouter): void {
         k8sTornDown: summary.k8sTornDown,
         jobsDeleted: summary.jobsDeleted,
         certsDeleted: summary.certsDeleted,
+        harborRepoDeleted: summary.harborRepoDeleted,
       },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.delete:', err));
     console.log(
       `[projects] deleted ${id}: ${summary.deploymentsRemoved} deployments, ` +
         `${summary.domainsRemoved} domains, ${summary.k8sTornDown} k8s apps, ` +
-        `${summary.jobsDeleted} build jobs, ${summary.certsDeleted} certs`
+        `${summary.jobsDeleted} build jobs, ${summary.certsDeleted} certs, ` +
+        `harbor repo ${summary.harborRepoDeleted ? 'deleted' : 'FAILED'}`
     );
 
     const nextProjects = projects.filter((p) => p.id !== id);
@@ -998,6 +1015,8 @@ interface CascadeSummary {
   k8sTornDown: number;
   jobsDeleted: number;
   certsDeleted: number;
+  /** True if Harbor image repository was deleted (or already gone). False if API call failed. */
+  harborRepoDeleted: boolean;
 }
 
 async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> {
@@ -1023,6 +1042,25 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
       jobsDeleted++;
     }
   }
+
+  // Tear down the project-stable Service + Ingress (they outlive individual
+  // deployments by design, so the per-deployment loop above doesn't touch them).
+  await teardownProjectStableRouting(projectId).catch((err) =>
+    console.error(`[projects] teardownProjectStableRouting ${projectId}:`, err)
+  );
+
+  // Drop the Harbor image repository (all kaniko-pushed tags for this project)
+  // so disk space is reclaimed. Idempotent: 404 is treated as success. Errors
+  // are caught + logged so a broken Harbor doesn't block the rest of the
+  // cascade — same fault-tolerance pattern as the k8s teardowns above.
+  let harborRepoDeleted = false;
+  await deleteProjectRepository(projectId)
+    .then(() => {
+      harborRepoDeleted = true;
+    })
+    .catch((err) =>
+      console.error(`[projects] deleteProjectRepository ${projectId}:`, err)
+    );
 
   const removedDomains = await deleteDomainsByProject(projectId);
   let certsDeleted = 0;
@@ -1055,5 +1093,6 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
     k8sTornDown,
     jobsDeleted,
     certsDeleted,
+    harborRepoDeleted,
   };
 }

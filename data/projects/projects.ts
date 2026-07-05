@@ -97,5 +97,27 @@ export const projects = [
     "webhookSecret": "b411b2bb0739b5488a9d9abdc3de6f228ff414231b829dde54fc744e9740b68d",
     "createdAt": "2026-07-01T13:49:21.636Z",
     "ownerId": "legacy-admin"
+  },
+  {
+    "id": "4c6c7ff4-b0e5-4832-92b6-45d2fb159de4",
+    "name": "devOS",
+    "framework": "auto",
+    "engine": "bun",
+    "gitSource": {
+      "provider": "github",
+      "repo": "n-devs/devOS",
+      "branch": "devin/1773664369-init-kernel"
+    },
+    "webhookSecret": "bb04f0595d08dee8be2f488479610bc7656a36e104f582f4411af89d8bd09e77",
+    "createdAt": "2026-07-05T08:39:40.014Z",
+    "ownerId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "customScripts": {
+      "dev": "bun run --watch index.ts",
+      "start": "bun run index.ts",
+      "typecheck": "bunx tsc --noEmit"
+    },
+    "installScript": "",
+    "buildScript": "",
+    "startScript": "start"
   }
 ];

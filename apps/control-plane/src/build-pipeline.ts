@@ -1,5 +1,9 @@
 import { startBuild } from '@web-deploy/build-orchestrator';
-import { startDeploy, teardownDeploy } from '@web-deploy/deploy-orchestrator';
+import {
+  startDeploy,
+  teardownDeploy,
+  applyProjectStableRouting,
+} from '@web-deploy/deploy-orchestrator';
 import {
   deleteJob,
   getDeploymentStatus,
@@ -603,6 +607,21 @@ function startDeployPolling(
           url,
           finishedAt: new Date().toISOString(),
         });
+        // Main-branch deploys (non-preview) also bind the project-stable URL
+        // to this deployment. Preview deploys keep their ephemeral pr-<num>
+        // URL and intentionally don't disturb the stable Service. Failures
+        // here are logged, not thrown — a stable URL is a nice-to-have, not
+        // a requirement for "deploy succeeded".
+        if (ctx && !ctx.preview) {
+          try {
+            await applyProjectStableRouting(ctx.projectId, deploymentId, ctx.framework);
+          } catch (err) {
+            console.error(
+              `[deploy-pipeline] applyProjectStableRouting failed for ${ctx.projectId}:`,
+              err
+            );
+          }
+        }
         if (ctx?.preview) {
           await reportPreviewStatus(ctx.projectId, ctx.preview, 'success', 'Preview ready', url);
         }

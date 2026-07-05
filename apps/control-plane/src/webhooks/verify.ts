@@ -14,6 +14,14 @@ export interface VerifyResult {
  *
  * GitLab: plain token compare against the `X-Gitlab-Token` header.
  *
+ * Custom (raw git URL pasted via "Git clone" tab): signature is OPTIONAL.
+ *   - If GitHub-style signature header is present, verify with HMAC-SHA256
+ *     (lets a user pasting a github.com URL keep signature security for free).
+ *   - If GitLab-style token header is present, verify as plain token.
+ *   - If neither is present, accept UNSIGNED — see `verifyCustomProvider` for
+ *     the security trade-off. The webhook is then processed without proof of
+ *     origin. Only enable this for custom-provider projects.
+ *
  * Always returns 200 OK to the caller to avoid leaking state — the caller is
  * responsible for the response; this helper just decides whether to act.
  */
@@ -26,36 +34,84 @@ export function verifyWebhookSignature(
   if (!secret) return { ok: false, reason: 'no secret configured' };
 
   if (provider === 'github') {
-    const sig256 = readHeader(headers, 'x-hub-signature-256');
-    if (sig256) {
-      const expected = sig256.startsWith('sha256=') ? sig256.slice('sha256='.length) : sig256;
-      if (!rawBody) return { ok: false, reason: 'raw body missing' };
-      const computed = createHmac('sha256', secret).update(rawBody).digest('hex');
-      if (safeHexEqual(computed, expected)) return { ok: true };
-      return { ok: false, reason: 'signature mismatch (sha256)' };
-    }
-    const sigV1 = readHeader(headers, 'x-hub-signature');
-    if (sigV1) {
-      const expected = sigV1.startsWith('sha1=') ? sigV1.slice('sha1='.length) : sigV1;
-      if (!rawBody) return { ok: false, reason: 'raw body missing' };
-      const computed = createHmac('sha1', secret).update(rawBody).digest('hex');
-      if (safeHexEqual(computed, expected)) return { ok: true };
-      return { ok: false, reason: 'signature mismatch (sha1)' };
-    }
-    return { ok: false, reason: 'missing X-Hub-Signature-256 header' };
+    return verifyGitHub(headers, rawBody, secret);
   }
 
   if (provider === 'gitlab') {
-    const token = readHeader(headers, 'x-gitlab-token');
-    if (!token) return { ok: false, reason: 'missing X-Gitlab-Token header' };
-    const a = Buffer.from(token);
-    const b = Buffer.from(secret);
-    if (a.length !== b.length) return { ok: false, reason: 'token mismatch' };
-    if (timingSafeEqual(a, b)) return { ok: true };
-    return { ok: false, reason: 'token mismatch' };
+    return verifyGitLab(headers, secret);
+  }
+
+  if (provider === 'custom') {
+    return verifyCustomProvider(headers, rawBody, secret);
   }
 
   return { ok: false, reason: `unsupported provider` };
+}
+
+function verifyGitHub(
+  headers: Record<string, string | string[] | undefined>,
+  rawBody: Buffer | undefined,
+  secret: string
+): VerifyResult {
+  const sig256 = readHeader(headers, 'x-hub-signature-256');
+  if (sig256) {
+    const expected = sig256.startsWith('sha256=') ? sig256.slice('sha256='.length) : sig256;
+    if (!rawBody) return { ok: false, reason: 'raw body missing' };
+    const computed = createHmac('sha256', secret).update(rawBody).digest('hex');
+    if (safeHexEqual(computed, expected)) return { ok: true };
+    return { ok: false, reason: 'signature mismatch (sha256)' };
+  }
+  const sigV1 = readHeader(headers, 'x-hub-signature');
+  if (sigV1) {
+    const expected = sigV1.startsWith('sha1=') ? sigV1.slice('sha1='.length) : sigV1;
+    if (!rawBody) return { ok: false, reason: 'raw body missing' };
+    const computed = createHmac('sha1', secret).update(rawBody).digest('hex');
+    if (safeHexEqual(computed, expected)) return { ok: true };
+    return { ok: false, reason: 'signature mismatch (sha1)' };
+  }
+  return { ok: false, reason: 'missing X-Hub-Signature-256 header' };
+}
+
+function verifyGitLab(
+  headers: Record<string, string | string[] | undefined>,
+  secret: string
+): VerifyResult {
+  const token = readHeader(headers, 'x-gitlab-token');
+  if (!token) return { ok: false, reason: 'missing X-Gitlab-Token header' };
+  const a = Buffer.from(token);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length) return { ok: false, reason: 'token mismatch' };
+  if (timingSafeEqual(a, b)) return { ok: true };
+  return { ok: false, reason: 'token mismatch' };
+}
+
+/**
+ * Custom-provider verification: opportunistically check whatever signature
+ * headers arrive. GitHub-clone → HMAC-SHA256, GitLab-clone → plain token,
+ * anything else (Gitea, Bitbucket, sourcehut, …) → accept UNSIGNED.
+ *
+ * Security trade-off accepted by the project owner when they choose the
+ * "Git clone" tab with a non-GitHub/GitLab URL: anyone who learns the
+ * webhook URL can trigger a deploy of any commit sha that exists in the
+ * repo. They can't inject code (sha must resolve in the real repo), but
+ * they can force redeploys / revert to older shas. The route's caller is
+ * expected to log unsigned acceptance so the audit trail stays honest.
+ */
+function verifyCustomProvider(
+  headers: Record<string, string | string[] | undefined>,
+  rawBody: Buffer | undefined,
+  secret: string
+): VerifyResult {
+  // GitHub-format signature present → verify as GitHub (sha256 preferred, sha1 fallback)
+  if (readHeader(headers, 'x-hub-signature-256') || readHeader(headers, 'x-hub-signature')) {
+    return verifyGitHub(headers, rawBody, secret);
+  }
+  // GitLab-format token present → verify as GitLab
+  if (readHeader(headers, 'x-gitlab-token')) {
+    return verifyGitLab(headers, secret);
+  }
+  // No recognized signature headers — accept. Caller should audit-log this.
+  return { ok: true, reason: 'unsigned (custom provider)' };
 }
 
 function readHeader(
@@ -80,25 +136,52 @@ export interface PushPayloadShape {
   before?: string;
   repository?: { full_name?: string };
   project?: { web_url?: string };
-  commits?: Array<{ id?: string; message?: string }>;
+  // Both GitHub and GitLab send a `commits` array with the newest commit LAST.
+  // Each commit has at minimum an `id` (sha), `message`, and `author` object.
+  // We also tolerate `head_commit` (GitHub) as a fallback for the head commit
+  // when `commits` is empty (force-push deletions, etc).
+  commits?: Array<{
+    id?: string;
+    message?: string;
+    author?: { name?: string; username?: string; email?: string };
+  }>;
+  head_commit?: { id?: string; message?: string; author?: { name?: string; username?: string } };
+  /** GitLab pusher; GitHub uses `pusher.name` (not used here yet). */
+  user_name?: string;
+  pusher?: { name?: string; email?: string };
 }
 
 /**
- * Extract the pushed branch (without `refs/heads/` prefix), commit sha, and
- * head commit message from a GitHub/GitLab push payload.
+ * Extract the pushed branch (without `refs/heads/` prefix), commit sha, head
+ * commit message, and author display name from a GitHub/GitLab push payload.
+ *
+ * The "newest" commit is the LAST element of the `commits` array on both
+ * providers. We fall back to `head_commit` if `commits` is empty (GitHub
+ * sometimes sends `head_commit` only on force-pushes where the array is
+ * truncated).
  */
 export function parsePushPayload(payload: unknown): {
   branch?: string;
   sha?: string;
   message?: string;
+  author?: string;
 } {
   const p = payload as PushPayloadShape;
   const ref = p.ref ?? '';
   const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : undefined;
   const sha = p.after && p.after !== '0000000000000000000000000000000000000000' ? p.after : undefined;
   const lastCommit = Array.isArray(p.commits) && p.commits.length > 0 ? p.commits[p.commits.length - 1] : undefined;
-  const message = lastCommit?.message;
-  return { branch, sha, message };
+  const head = lastCommit ?? p.head_commit;
+  const message = head?.message;
+  // Prefer author.name (both providers populate it). Fall back to username,
+  // then to GitLab's top-level `user_name` (pusher identity), then GitHub's
+  // `pusher.name`. Always end up with something useful even on stripped payloads.
+  const author =
+    head?.author?.name ??
+    head?.author?.username ??
+    p.user_name ??
+    p.pusher?.name;
+  return { branch, sha, message, author };
 }
 
 /**

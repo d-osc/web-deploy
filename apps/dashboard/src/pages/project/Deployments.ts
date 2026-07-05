@@ -1,4 +1,4 @@
-import { div, h2, p, button, a } from 'elit/el';
+import { div, h2, p, button, a, code, span } from 'elit/el';
 import { reactive, createState } from 'elit/state';
 import type { VNode } from 'elit';
 import type { Deployment, DeploymentStatus } from '@web-deploy/shared-types';
@@ -109,6 +109,27 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
     }
   }
 
+  async function onDelete(depId: string, status: DeploymentStatus) {
+    // Stronger confirmation for ready deploys — they may be the currently
+    // active one, and deleting it drops the project-stable URL to 503 until
+    // a new deploy or rollback. Inflight/failed deploys are safer to remove.
+    const msg =
+      status === 'ready'
+        ? 'Permanently delete this deployment?\n\n' +
+          'Its k8s workload, build job, image tag, and DB record will all be removed. ' +
+          'If this is the currently-active main deploy, the stable URL will return 503 ' +
+          'until you Deploy again or Rollback to an older one.'
+        : 'Permanently delete this deployment?\n\n' +
+          'Its build job, image tag, and DB record will be removed. This cannot be undone.';
+    if (!window.confirm(msg)) return;
+    try {
+      await api.deleteDeployment(projectId, depId);
+      await reload(true);
+    } catch (err) {
+      window.alert(`Delete failed: ${(err as Error).message}`);
+    }
+  }
+
   reload();
 
   return div(
@@ -130,7 +151,8 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
                   d,
                   () => onRollback(d.id),
                   () => onCancel(d.id),
-                  () => onRetry(d.id)
+                  () => onRetry(d.id),
+                  () => onDelete(d.id, d.status)
                 )
               )
             )
@@ -143,7 +165,8 @@ function deploymentCard(
   d: Deployment,
   onRollback: () => void,
   onCancel: () => void,
-  onRetry: () => void
+  onRetry: () => void,
+  onDelete: () => void
 ): VNode {
   const isPreview = d.kind === 'preview';
   const cardClass = `deployment-card${isPreview ? ' deployment-card--preview' : ''}`;
@@ -183,7 +206,15 @@ function deploymentCard(
         : null,
       d.status === 'ready' && !isPreview
         ? button({ className: 'btn', onclick: onRollback }, 'Rollback to this')
-        : null
+        : null,
+      // Permanently remove this deployment + its k8s workloads + image tag.
+      // Visible on every row (any status) because we treat this as the
+      // history-prune action; the confirm dialog warns extra-loudly when
+      // the deploy is currently 'ready' (it might be the active stable URL).
+      button(
+        { className: 'btn envvar__remove', onclick: onDelete, title: 'Permanently delete this deployment' },
+        'Delete'
+      )
     ),
     d.prUrl && isPreview
       ? a(
@@ -208,6 +239,22 @@ function deploymentCard(
                   d.status,
           },
           d.url
+        )
+      : null,
+    // ─── Commit info (git deploys only) ─────────────────────────────────
+    // Show short sha + commit message + author when available. Zip deploys
+    // have source.sha='zip-<ts>' and no commitMessage; manual/legacy deploys
+    // also have undefined commitMessage. Hidden for those rows.
+    d.source.commitMessage || (d.source.sha && !d.source.sha.startsWith('zip-') && d.source.sha !== 'HEAD')
+      ? div(
+          { className: 'deployment-card__commit' },
+          code({ className: 'deployment-card__sha' }, d.source.sha.slice(0, 7)),
+          d.source.commitMessage
+            ? span({ className: 'deployment-card__commit-msg' }, truncate(d.source.commitMessage, 80))
+            : null,
+          d.source.commitAuthor
+            ? span({ className: 'deployment-card__commit-author muted' }, ` · ${d.source.commitAuthor}`)
+            : null
         )
       : null,
     d.errorMessage ? div({ className: 'deployment-card__error' }, d.errorMessage) : null

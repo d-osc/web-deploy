@@ -1,4 +1,4 @@
-import { div, h1, h2, p, button } from 'elit/el';
+import { div, h1, h2, p, button, a, code } from 'elit/el';
 import { reactive, createState } from 'elit/state';
 import type { VNode } from 'elit';
 import type { Project } from '@web-deploy/shared-types';
@@ -76,6 +76,41 @@ export function OverviewPage(props: { projectId: string }): VNode {
           detailRow('Branch', proj.gitSource.branch),
           detailRow('Created', new Date(proj.createdAt).toLocaleString())
         ),
+        // ─── Stable URL ──────────────────────────────────────────────────
+        // Pinned per-project URL that follows the latest ready deployment.
+        // 503 until the first deploy succeeds — we show it regardless so users
+        // can copy/bookmark it before the first deploy.
+        proj.stableUrl
+          ? div(
+              { className: 'detail__section' },
+              div(
+                { className: 'page__header page__header--compact' },
+                h2({ className: 'detail__heading' }, 'Live URL')
+              ),
+              p(
+                { className: 'muted' },
+                'Stable URL for this project. Auto-routes to the latest successful deployment.'
+              ),
+              div(
+                { className: 'detail__row' },
+                div({ className: 'detail__label' }, 'URL'),
+                div(
+                  { className: 'detail__value' },
+                  code(proj.stableUrl),
+                  a(
+                    {
+                      href: proj.stableUrl,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                      className: 'btn',
+                      style: { marginLeft: '8px' },
+                    },
+                    'Open'
+                  )
+                )
+              )
+            )
+          : div(),
         div(
           { className: 'detail__section' },
           div(

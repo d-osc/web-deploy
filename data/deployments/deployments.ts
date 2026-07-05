@@ -636,5 +636,22 @@ export const deployments = [
     "k8sDeployment": "app-7f889153-5d25-44e1-a506-a8176ef8b035",
     "url": "http://7f889153-5d25-44e1-a506-a8176ef8b035.127.0.0.1.sslip.io:8080/",
     "finishedAt": "2026-07-01T08:19:48.848Z"
+  },
+  {
+    "id": "c8f8810a-b2c2-4246-838c-07b5ced3067b",
+    "projectId": "4c6c7ff4-b0e5-4832-92b6-45d2fb159de4",
+    "framework": "auto",
+    "source": {
+      "type": "git",
+      "ref": "devin/1773664369-init-kernel",
+      "sha": "HEAD"
+    },
+    "status": "ready",
+    "createdAt": "2026-07-05T08:39:44.557Z",
+    "jobName": "build-c8f8810a-b2c2-4246-838c-07b5ced3067b",
+    "imageTag": "harbor-core.harbor.svc.cluster.local:80/web-deploy/4c6c7ff4-b0e5-4832-92b6-45d2fb159de4:c8f8810a-b2c2-4246-838c-07b5ced3067b",
+    "k8sDeployment": "app-c8f8810a-b2c2-4246-838c-07b5ced3067b",
+    "url": "http://c8f8810a-b2c2-4246-838c-07b5ced3067b.127.0.0.1.sslip.io:8080/",
+    "finishedAt": "2026-07-05T08:40:19.744Z"
   }
 ];
