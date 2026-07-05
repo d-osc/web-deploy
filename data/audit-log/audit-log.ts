@@ -4263,5 +4263,149 @@ export const events = [
       "sha": "HEAD"
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3f49a5e0-303f-4c03-8a10-14c3d65e33d7",
+    "timestamp": "2026-07-05T10:06:29.883Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "4c6c7ff4-b0e5-4832-92b6-45d2fb159de4",
+    "targetResourceId": "c8f8810a-b2c2-4246-838c-07b5ced3067b",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "699e06b5-a68c-4645-b4e1-2d8e3a88e110",
+    "timestamp": "2026-07-05T10:14:44.952Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "4c6c7ff4-b0e5-4832-92b6-45d2fb159de4",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 0,
+      "domainsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "certsDeleted": 0,
+      "harborRepoDeleted": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "184b7533-c369-46ee-acac-e43f503aed85",
+    "timestamp": "2026-07-05T10:19:22.119Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "0be6fa32-922b-405b-a103-d4e1b385d61d",
+    "timestamp": "2026-07-05T10:42:42.388Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8a3145a2-2afa-4343-98d3-97e9352d7cde",
+    "timestamp": "2026-07-05T10:54:34.859Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "fceefac0-0615-4472-8854-da79dfd87bd2",
+    "timestamp": "2026-07-05T10:54:49.449Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ab896714-ce81-4260-bf13-53f066e92f8c",
+    "timestamp": "2026-07-05T11:04:08.970Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ce5889a2-b0b9-4426-bab7-4ac904aa2e50",
+    "timestamp": "2026-07-05T12:22:15.913Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f4e3336e-5338-40e6-bff5-6bce12a5ee7c",
+    "timestamp": "2026-07-05T12:52:24.231Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "dbc618d8-4849-4aee-bbfa-4bc1be52229e",
+    "timestamp": "2026-07-05T13:33:14.995Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "gitlab.connect_repos",
+    "metadata": {
+      "provider": "gitlab"
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];

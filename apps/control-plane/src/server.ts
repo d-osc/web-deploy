@@ -25,6 +25,8 @@ import { registerWebhookRoutes } from './routes/webhooks.ts';
 import { registerVcsTokenRoutes } from './routes/vcs-tokens.ts';
 import { registerNotificationRoutes } from './routes/notifications.ts';
 import { registerGithubReposRoutes } from './routes/github-repos.ts';
+import { registerGitlabReposRoutes } from './routes/gitlab-repos.ts';
+import { registerBitbucketReposRoutes } from './routes/bitbucket-repos.ts';
 import { registerZipUploadsRoutes } from './routes/zip-uploads.ts';
 import { resumeInflightDeployments } from './build-pipeline.ts';
 import { hasAnyAdmin } from './db/users.ts';
@@ -54,6 +56,8 @@ registerWebhookRoutes(api);
 registerVcsTokenRoutes(api);
 registerNotificationRoutes(api);
 registerGithubReposRoutes(api);
+registerGitlabReposRoutes(api);
+registerBitbucketReposRoutes(api);
 registerZipUploadsRoutes(api);
 
 void resumeInflightDeployments().catch((err) =>

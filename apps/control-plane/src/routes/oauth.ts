@@ -9,6 +9,8 @@ import { encrypt, decrypt } from '../crypto/aes.ts';
 import type { OAuthProviderAdapter, OAuthProfile } from '../auth/oauth/types.ts';
 import { githubAdapter } from '../auth/oauth/github.ts';
 import { googleAdapter } from '../auth/oauth/google.ts';
+import { gitlabAdapter } from '../auth/oauth/gitlab.ts';
+import { bitbucketAdapter } from '../auth/oauth/bitbucket.ts';
 import {
   setOAuthCookies,
   clearOAuthCookies,
@@ -40,6 +42,31 @@ function adapterFor(provider: string): {
       adapter: googleAdapter,
       clientId: config.oauth.google.clientId,
       clientSecret: config.oauth.google.clientSecret,
+    };
+  }
+  // GitLab is wired for the repos-import flow only — there is no
+  // login-with-GitLab route, so the cast below is safe in practice (the
+  // generic /oauth/:provider/callback is the only consumer, and it
+  // dispatches on the intent cookie so gitlab always lands in
+  // handleReposCallback, never the login path). The cast lets us reuse
+  // this function for gitlab without extending OAuthProvider (which would
+  // also enable login-with-GitLab via the existing login routes).
+  if (provider === 'gitlab' && config.oauth.gitlab) {
+    return {
+      provider: 'gitlab' as OAuthProvider,
+      adapter: gitlabAdapter,
+      clientId: config.oauth.gitlab.clientId,
+      clientSecret: config.oauth.gitlab.clientSecret,
+    };
+  }
+  // Bitbucket mirrors GitLab — repos-only, no login path. Same cast pattern
+  // + same intent-cookie dispatch keeps it isolated from login-with-*.
+  if (provider === 'bitbucket' && config.oauth.bitbucket) {
+    return {
+      provider: 'bitbucket' as OAuthProvider,
+      adapter: bitbucketAdapter,
+      clientId: config.oauth.bitbucket.clientId,
+      clientSecret: config.oauth.bitbucket.clientSecret,
     };
   }
   return null;
@@ -222,6 +249,182 @@ export function registerOauthRoutes(api: ServerRouter): void {
     }
   );
 
+  // POST /api/auth/gitlab/repos/start
+  //    Kicks off the GitLab OAuth round-trip used by the "Import from
+  //    GitLab" picker on /projects/new. Mirrors the github variant exactly;
+  //    only the adapter + config slot differ. The generic /callback handler
+  //    dispatches on the `intent` cookie (='repos') so both providers share
+  //    the same callback path.
+  api.post(
+    '/api/auth/gitlab/repos/start',
+    async (ctx: ServerRouteContext) => {
+      const user = requireAuth(ctx);
+      if (!user) return;
+
+      if (!config.oauth.gitlab || !gitlabAdapter.reposAuthUrl) {
+        ctx.res.json({ error: 'gitlab_not_configured' }, 400);
+        return;
+      }
+
+      const body = (ctx.body ?? {}) as { returnTo?: string };
+      const returnTo =
+        typeof body.returnTo === 'string' && body.returnTo.startsWith('/')
+          ? body.returnTo
+          : '/projects/new';
+
+      const state = randomBytes(16).toString('hex');
+      const sessionJwt = createTokenForUser(user, config.jwtSecret, 600);
+      setOAuthCookies(
+        ctx.res,
+        { state, intent: 'repos', returnTo, session: sessionJwt },
+        config.isProd
+      );
+
+      const redirectUrl = gitlabAdapter.reposAuthUrl({
+        clientId: config.oauth.gitlab.clientId,
+        redirectUri: callbackRedirectUri('gitlab'),
+        state,
+      });
+      ctx.res.json({ redirectUrl });
+    }
+  );
+
+  // DELETE /api/auth/gitlab/repos/disconnect
+  //    Revoke the user's stored GitLab access token at GitLab's revoke
+  //    endpoint and clear it from the User record. Mirrors the github
+  //    disconnect handler — same best-effort remote revoke + audit-log.
+  api.delete(
+    '/api/auth/gitlab/repos/disconnect',
+    async (ctx: ServerRouteContext) => {
+      const user = requireAuth(ctx);
+      if (!user) return;
+
+      if (!config.oauth.gitlab || !gitlabAdapter.revokeToken) {
+        ctx.res.json({ error: 'gitlab_not_configured' }, 400);
+        return;
+      }
+
+      const stored = user.gitlabRepoAccessToken;
+      if (!stored) {
+        ctx.res.json({ ok: true, revoked: false });
+        return;
+      }
+
+      try {
+        const accessToken = decrypt(stored);
+        await gitlabAdapter.revokeToken({
+          clientId: config.oauth.gitlab.clientId,
+          clientSecret: config.oauth.gitlab.clientSecret,
+          accessToken,
+        });
+      } catch (err) {
+        console.error('[oauth:gitlab] remote revoke failed:', err);
+      }
+
+      await patchUser(user.id, {
+        gitlabRepoAccessToken: undefined,
+        gitlabRepoTokenUpdatedAt: undefined,
+      });
+
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'gitlab.disconnect_repos',
+        metadata: { provider: 'gitlab' },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] gitlab.disconnect_repos:', err));
+
+      ctx.res.json({ ok: true, revoked: true });
+    }
+  );
+
+  // POST /api/auth/bitbucket/repos/start
+  //    Kicks off the Bitbucket OAuth round-trip used by the "Import from
+  //    Bitbucket" picker on /projects/new. Mirrors the gitlab variant
+  //    exactly; only the adapter + config slot differ.
+  api.post(
+    '/api/auth/bitbucket/repos/start',
+    async (ctx: ServerRouteContext) => {
+      const user = requireAuth(ctx);
+      if (!user) return;
+
+      if (!config.oauth.bitbucket || !bitbucketAdapter.reposAuthUrl) {
+        ctx.res.json({ error: 'bitbucket_not_configured' }, 400);
+        return;
+      }
+
+      const body = (ctx.body ?? {}) as { returnTo?: string };
+      const returnTo =
+        typeof body.returnTo === 'string' && body.returnTo.startsWith('/')
+          ? body.returnTo
+          : '/projects/new';
+
+      const state = randomBytes(16).toString('hex');
+      const sessionJwt = createTokenForUser(user, config.jwtSecret, 600);
+      setOAuthCookies(
+        ctx.res,
+        { state, intent: 'repos', returnTo, session: sessionJwt },
+        config.isProd
+      );
+
+      const redirectUrl = bitbucketAdapter.reposAuthUrl({
+        clientId: config.oauth.bitbucket.clientId,
+        redirectUri: callbackRedirectUri('bitbucket'),
+        state,
+      });
+      ctx.res.json({ redirectUrl });
+    }
+  );
+
+  // DELETE /api/auth/bitbucket/repos/disconnect
+  //    Revoke the user's stored Bitbucket access token at Bitbucket's revoke
+  //    endpoint and clear it from the User record. Mirrors the gitlab
+  //    disconnect handler — same best-effort remote revoke + audit-log.
+  api.delete(
+    '/api/auth/bitbucket/repos/disconnect',
+    async (ctx: ServerRouteContext) => {
+      const user = requireAuth(ctx);
+      if (!user) return;
+
+      if (!config.oauth.bitbucket || !bitbucketAdapter.revokeToken) {
+        ctx.res.json({ error: 'bitbucket_not_configured' }, 400);
+        return;
+      }
+
+      const stored = user.bitbucketRepoAccessToken;
+      if (!stored) {
+        ctx.res.json({ ok: true, revoked: false });
+        return;
+      }
+
+      try {
+        const accessToken = decrypt(stored);
+        await bitbucketAdapter.revokeToken({
+          clientId: config.oauth.bitbucket.clientId,
+          clientSecret: config.oauth.bitbucket.clientSecret,
+          accessToken,
+        });
+      } catch (err) {
+        console.error('[oauth:bitbucket] remote revoke failed:', err);
+      }
+
+      await patchUser(user.id, {
+        bitbucketRepoAccessToken: undefined,
+        bitbucketRepoTokenUpdatedAt: undefined,
+      });
+
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'bitbucket.disconnect_repos',
+        metadata: { provider: 'bitbucket' },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] bitbucket.disconnect_repos:', err));
+
+      ctx.res.json({ ok: true, revoked: true });
+    }
+  );
+
   // GET /api/auth/oauth/:provider/callback
   //    Provider redirects here with ?code and ?state. Validate state against
   //    cookie, exchange code, fetch profile, issue JWT, redirect to dashboard.
@@ -363,9 +566,49 @@ export function registerOauthRoutes(api: ServerRouter): void {
  * redirect to the dashboard with an error flag in the hash — the dashboard's
  * New project page renders an appropriate error state from it.
  */
+/**
+ * Per-provider mapping for the repos-import callback. Each provider writes
+ * its encrypted token to a different User field and logs under a different
+ * audit action. Kept as a single record so adding a future provider (e.g.
+ * bitbucket) is a one-line addition here plus the adapter + routes.
+ *
+ * Casts through `as keyof User` because TypeScript can't prove the literal
+ * field names are valid keys — they are, but the registry pattern is safer
+ * to read than a switch statement.
+ */
+const REPOS_CALLBACK_FIELDS: Record<
+  'github' | 'gitlab' | 'bitbucket',
+  { token: keyof import('@web-deploy/shared-types').User; ts: keyof import('@web-deploy/shared-types').User; action: 'github.connect_repos' | 'gitlab.connect_repos' | 'bitbucket.connect_repos' }
+> = {
+  github: {
+    token: 'githubRepoAccessToken',
+    ts: 'githubRepoTokenUpdatedAt',
+    action: 'github.connect_repos',
+  },
+  gitlab: {
+    token: 'gitlabRepoAccessToken',
+    ts: 'gitlabRepoTokenUpdatedAt',
+    action: 'gitlab.connect_repos',
+  },
+  bitbucket: {
+    token: 'bitbucketRepoAccessToken',
+    ts: 'bitbucketRepoTokenUpdatedAt',
+    action: 'bitbucket.connect_repos',
+  },
+};
+
 async function handleReposCallback(
   ctx: ServerRouteContext,
-  provider: OAuthProvider,
+  /**
+   * Provider that fired the repos-import callback. `OAuthProvider` doesn't
+   * include 'gitlab' or 'bitbucket' (login-with-* isn't wired for either),
+   * but this handler IS reachable for both via the cast in adapterFor() —
+   * so the parameter type widens to admit them. Caller passes
+   * resolved.provider which is typed as OAuthProvider at the call site;
+   * the cast makes the value pass through cleanly without TypeScript
+   * narrowing the comparison below to "impossible".
+   */
+  provider: OAuthProvider | 'gitlab' | 'bitbucket',
   accessToken: string
 ): Promise<void> {
   const sessionJwt = getSessionFromCookie(ctx.req.headers.cookie);
@@ -395,20 +638,37 @@ async function handleReposCallback(
     return;
   }
 
+  // Pick the right User field + audit action for this provider. `google`
+  // has no repos flow (the only OAuth routes that set intent='repos' are
+  // github + gitlab + bitbucket) so we treat anything else as a programming
+  // error and bounce to the dashboard with an error flag.
+  const fields =
+    provider === 'github' || provider === 'gitlab' || provider === 'bitbucket'
+      ? REPOS_CALLBACK_FIELDS[provider]
+      : null;
+  if (!fields) {
+    ctx.res.writeHead(302, {
+      Location: dashboardCallbackUrl('', 'repos_unknown_provider'),
+    });
+    ctx.res.end();
+    return;
+  }
+
   // Persist the encrypted token + timestamp. The token is NEVER returned
   // by any endpoint — write-only as far as the API surface goes.
+  const now = new Date().toISOString();
   await patchUser(user.id, {
-    githubRepoAccessToken: encrypt(accessToken),
-    githubRepoTokenUpdatedAt: new Date().toISOString(),
-  });
+    [fields.token]: encrypt(accessToken),
+    [fields.ts]: now,
+  } as Partial<import('@web-deploy/shared-types').User>);
 
   void appendEvent({
     actorUserId: user.id,
     actorUsername: user.username,
-    action: 'github.connect_repos',
+    action: fields.action,
     metadata: { provider },
     ipAddress: clientIp(ctx.req),
-  }).catch((err) => console.error('[audit] github.connect_repos:', err));
+  }).catch((err) => console.error(`[audit] ${fields.action}:`, err));
 
   const returnTo = getReturnToFromCookie(ctx.req.headers.cookie);
   const base = config.dashboardUrl.replace(/\/$/, '');

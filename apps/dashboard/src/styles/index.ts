@@ -1215,6 +1215,83 @@ export function injectStyles() {
     fontSize: '12px',
   });
 
+  // ─── Modal dialog ────────────────────────────────────────────────────
+  // First use is the GitHub repo picker on the Import from GitHub tab.
+  // Overlay covers the whole viewport with a dim layer; the dialog is a
+  // bounded card centered inside. Body scrolls if the list is long.
+  css.addClass('dialog-overlay', {
+    position: 'fixed',
+    inset: '0',
+    background: 'rgba(0, 0, 0, 0.5)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: '1000',
+    padding: '24px',
+  });
+  css.addClass('dialog', {
+    background: '#fff',
+    borderRadius: '8px',
+    boxShadow: '0 12px 32px rgba(0, 0, 0, 0.18)',
+    width: '100%',
+    maxWidth: '720px',
+    maxHeight: '85vh',
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
+  });
+  css.addClass('dialog__header', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '16px 20px',
+    borderBottom: '1px solid #f0f0f0',
+  });
+  // h2 inside dialog header — slightly smaller than the page-level h2.
+  css.addClass('dialog__title', {
+    margin: '0',
+    fontSize: '18px',
+    fontWeight: 600,
+  });
+  css.addClass('dialog__close', {
+    background: 'transparent',
+    border: 'none',
+    fontSize: '24px',
+    lineHeight: '1',
+    cursor: 'pointer',
+    color: '#666',
+    padding: '4px 8px',
+  });
+  css.addPseudoClass('hover', { color: '#000' }, '.dialog__close');
+  css.addClass('dialog__body', {
+    padding: '16px 20px',
+    overflowY: 'auto',
+    flex: '1',
+  });
+  css.addClass('dialog__footer', {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    gap: '8px',
+    padding: '12px 20px',
+    borderTop: '1px solid #f0f0f0',
+  });
+
+  // ─── GitHub picker trigger row ───────────────────────────────────────
+  // Inline row holding the "currently-picked repo" label + the เลือก repo /
+  // เปลี่ยน repo button. Sits where the inline picker used to live.
+  css.addClass('repo-picker__trigger-row', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    margin: '12px 0',
+  });
+  css.addClass('repo-picker__current', {
+    fontSize: '14px',
+  });
+  css.addClass('repo-picker__current-name', {
+    fontWeight: 500,
+  });
+
   // Hint under locked / pre-filled form fields
   css.addClass('form__hint', {
     display: 'block',

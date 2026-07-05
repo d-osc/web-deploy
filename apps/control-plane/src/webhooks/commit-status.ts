@@ -41,6 +41,14 @@ export async function reportCommitStatus(input: ReportInput): Promise<void> {
   if (input.provider === 'custom') {
     return;
   }
+  // 'bitbucket' status reporting is not wired in v1 — same silent-skip as
+  // 'custom'. The deploy list + live logs still surface build/deploy state.
+  // Wiring this up would need POST
+  // /2.0/repositories/<workspace>/<repo>/commit/<sha>/statuses/build with
+  // state mapping (pending→INPROGRESS, success→SUCCESSFUL, failure/error→FAILED).
+  if (input.provider === 'bitbucket') {
+    return;
+  }
   throw new Error(`Unsupported provider: ${input.provider satisfies never}`);
 }
 

@@ -2,6 +2,7 @@ import type {
   Project,
   ProjectListResponse,
   ProjectUpdateRequest,
+  GitProvider,
   Deployment,
   DeploymentListResponse,
   CreateDeploymentResponse,
@@ -32,6 +33,8 @@ import type {
   AuditLogListResponse,
   AuditLogQuery,
   GitHubRepoListResponse,
+  GitLabRepoListResponse,
+  BitbucketRepoListResponse,
   GitInspectionResult,
   Engine,
 } from '@web-deploy/shared-types';
@@ -268,7 +271,7 @@ export const api = {
      */
     framework?: string;
     engine?: Engine;
-    gitSource: { provider: 'github' | 'gitlab' | 'custom'; repo: string; branch: string };
+    gitSource: { provider: GitProvider; repo: string; branch: string };
     /**
      * Optional script picks + override — only sent from the Git clone tab
      * (after a successful Verify). Server validates them via the same
@@ -378,6 +381,71 @@ export const api = {
   disconnectGitHubRepos: () =>
     apiFetch<{ ok: true; revoked: boolean }>(
       '/api/auth/github/repos/disconnect',
+      { method: 'DELETE' }
+    ),
+
+  // ─── GitLab import flow ──────────────────────────────────────────────
+  // Mirror of the GitHub methods above. Server endpoints: GET /api/gitlab/repos,
+  // POST /api/auth/gitlab/repos/start, DELETE /api/auth/gitlab/repos/disconnect.
+  /**
+   * List the authed user's GitLab projects. Server caches 60s per page.
+   */
+  listGitLabRepos: (page?: number) => {
+    const params = new URLSearchParams();
+    if (typeof page === 'number' && page >= 1) params.set('page', String(page));
+    const qs = params.toString();
+    return apiFetch<GitLabRepoListResponse>(
+      `/api/gitlab/repos${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  /**
+   * Kick off the GitLab OAuth round-trip. Returns the GitLab authorize URL
+   * for the dashboard to navigate to as a top-level GET.
+   */
+  startGitLabReposConnect: (returnTo = '/projects/new') =>
+    apiFetch<{ redirectUrl: string }>('/api/auth/gitlab/repos/start', {
+      method: 'POST',
+      body: JSON.stringify({ returnTo }),
+    }),
+
+  /**
+   * Revoke and forget the user's stored GitLab token.
+   */
+  disconnectGitLabRepos: () =>
+    apiFetch<{ ok: true; revoked: boolean }>(
+      '/api/auth/gitlab/repos/disconnect',
+      { method: 'DELETE' }
+    ),
+
+  /**
+   * List the authed user's Bitbucket repositories. Server caches 60s per page.
+   */
+  listBitbucketRepos: (page?: number) => {
+    const params = new URLSearchParams();
+    if (typeof page === 'number' && page >= 1) params.set('page', String(page));
+    const qs = params.toString();
+    return apiFetch<BitbucketRepoListResponse>(
+      `/api/bitbucket/repos${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  /**
+   * Kick off the Bitbucket OAuth round-trip. Returns the Bitbucket authorize
+   * URL for the dashboard to navigate to as a top-level GET.
+   */
+  startBitbucketReposConnect: (returnTo = '/projects/new') =>
+    apiFetch<{ redirectUrl: string }>('/api/auth/bitbucket/repos/start', {
+      method: 'POST',
+      body: JSON.stringify({ returnTo }),
+    }),
+
+  /**
+   * Revoke and forget the user's stored Bitbucket token.
+   */
+  disconnectBitbucketRepos: () =>
+    apiFetch<{ ok: true; revoked: boolean }>(
+      '/api/auth/bitbucket/repos/disconnect',
       { method: 'DELETE' }
     ),
   listDeployments: async (projectId: string): Promise<Deployment[]> => {

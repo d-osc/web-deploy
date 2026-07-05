@@ -12,7 +12,9 @@ export const users = [
     "createdAt": "2026-07-01T14:32:17.395Z",
     "lastLoginAt": "2026-07-04T12:09:13.922Z",
     "githubRepoAccessToken": "/fXUk7WNfmB2uazg:5PTLikg2rgEsJ3togDKlo4wwazqKY6c/UPFQYNdBrLi+xITwbbnDLA==:oQhooBOqGd99eIHc+SvlxA==",
-    "githubRepoTokenUpdatedAt": "2026-07-03T21:18:04.087Z"
+    "githubRepoTokenUpdatedAt": "2026-07-03T21:18:04.087Z",
+    "gitlabRepoAccessToken": "fNbsC2j9r/uOiy7o:e98vBMSZORqyUd1fHY2MXGEvS81K+V49/iin3Wom6Uhk9Stz9vlduBkb+gqT17rMvw2IIeXe2nZj9EW4FrwpjQ==:QSz2Ld/3hW9o6Taj8VCZtQ==",
+    "gitlabRepoTokenUpdatedAt": "2026-07-05T13:33:14.992Z"
   },
   {
     "id": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",

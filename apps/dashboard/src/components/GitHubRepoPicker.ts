@@ -1,5 +1,5 @@
-import { div, p, input, button, span, a } from 'elit/el';
-import { reactive, createState, bindValue } from 'elit/state';
+import { div, p, input, button, span, a, h2 } from 'elit/el';
+import { reactive, createState, bindValue, computed } from 'elit/state';
 import type { VNode } from 'elit';
 import type { GitHubRepo } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
@@ -20,32 +20,67 @@ type PickerState =
     };
 
 interface PickerProps {
-  /** Called when the user picks a repo from the list. */
+  /** Fired when user clicks ยืนยัน with a valid pending selection. */
   onSelect: (repo: GitHubRepo) => void;
-  /** Currently selected repo full_name, or null — used for highlight. */
-  selectedFullName: string | null;
+  /** Fired when user clicks ยกเลิก, the header X, or the backdrop. */
+  onClose: () => void;
+  /**
+   * Repo fullName to pre-highlight when the dialog opens. Typically the
+   * previously-committed pick — lets the user reopen the dialog and change
+   * their mind without losing their place.
+   */
+  initialSelectedFullName: string | null;
 }
 
 /**
- * "Import from GitHub" picker — shows a search-as-you-type list of the
- * user's GitHub repos. On mount, hits GET /api/github/repos. If the user
- * hasn't connected GitHub yet (or the token is stale), renders a
- * "Connect GitHub" CTA that triggers the elevated-scope OAuth round-trip.
+ * "Import from GitHub" picker — modal dialog with a search-as-you-type list
+ * of the user's GitHub repos. On mount, hits GET /api/github/repos. If the
+ * user hasn't connected GitHub yet (or the token is stale), shows a
+ * "Connect GitHub" CTA in the dialog body.
+ *
+ * Two-step commit: clicking a repo card only highlights it (pending state).
+ * The ยืนยัน button in the footer commits the pending selection via
+ * `onSelect(repo)` and calls `onClose()`. ยกเลิก / header X / backdrop click
+ * all dismiss without committing.
  *
  * Server caches the GitHub /user/repos response 60s per user, so this
- * component can fire listGitHubRepos() freely on each mount without
+ * component can fire listGitHubRepos() freely on each mount (it's
+ * mount-on-open from ProjectCreate — see pickerOpen state there) without
  * hammering the API.
  *
- * The actual project-creation form (name/framework/branch inputs + Create
- * button) lives in the parent (ProjectCreate). This component is purely the
- * repo-list UI — parent owns the selected-repo state via `onSelect`.
+ * The actual project-creation form lives in the parent (ProjectCreate). This
+ * component owns only its internal pending highlight; the parent owns the
+ * committed selection.
  */
 export function GitHubRepoPicker(props: PickerProps): VNode {
-  const { onSelect, selectedFullName } = props;
+  const { onSelect, onClose, initialSelectedFullName } = props;
   const state = createState<PickerState>({ kind: 'loading' });
   const search = createState('');
   const connecting = createState(false);
   const disconnecting = createState(false);
+  // Internal highlight — what the user has clicked but not yet confirmed.
+  // Initialized from the previously-committed pick so reopening the dialog
+  // after a prior selection shows the current choice highlighted. Reset on
+  // every mount (mount-on-open from parent) so stale pending state doesn't
+  // leak between opens.
+  const pendingFullName = createState<string | null>(initialSelectedFullName);
+
+  /**
+   * Commit the pending selection: find the matching repo object in the
+   * loaded list, call onSelect, then close. If the pending name isn't in the
+   * loaded list (e.g. dialog reopened with initial highlight but the list
+   * hasn't loaded yet — defensive), bail without firing onSelect; the user
+   * can re-pick once the list arrives. The ยืนยัน button is also disabled
+   * when pendingFullName is null, so this guard mostly covers races.
+   */
+  function confirm(): void {
+    const cur = state.value;
+    if (cur.kind !== 'ready') return;
+    const target = cur.repos.find((r) => r.fullName === pendingFullName.value);
+    if (!target) return;
+    onSelect(target);
+    onClose();
+  }
 
   async function reload() {
     state.value = { kind: 'loading' };
@@ -142,7 +177,19 @@ export function GitHubRepoPicker(props: PickerProps): VNode {
       // Top-level navigation. Cookies set in the POST response ride along.
       window.location.href = redirectUrl;
     } catch (err) {
-      state.value = { kind: 'error', message: (err as Error).message };
+      // Surface a clearer message for the misconfiguration case — the
+      // generic "request failed (400)" from apiFetch is opaque. Detect
+      // the `github_not_configured` code so the dialog tells the user
+      // exactly what to do.
+      if (err instanceof ApiError && err.code === 'github_not_configured') {
+        state.value = {
+          kind: 'error',
+          message:
+            'GitHub integration is not configured on this server. Ask the operator to set OAUTH_GITHUB_CLIENT_ID and OAUTH_GITHUB_CLIENT_SECRET, then restart the control-plane.',
+        };
+      } else {
+        state.value = { kind: 'error', message: (err as Error).message };
+      }
       connecting.value = false;
     }
   }
@@ -150,185 +197,258 @@ export function GitHubRepoPicker(props: PickerProps): VNode {
   reload();
 
   return div(
-    { className: 'repo-picker' },
-    reactive(state, (s) => {
-      if (s.kind === 'loading') {
-        return p({ className: 'muted' }, 'Loading your GitHub repos…');
-      }
-      if (s.kind === 'need_connect') {
-        return div(
-          { className: 'repo-picker__connect' },
-          p({ className: 'muted' }, s.message),
-          reactive(connecting, (c) =>
-            button(
-              { className: 'btn btn--primary', onclick: onConnect, disabled: c },
-              c ? 'Connecting…' : 'Connect GitHub'
-            )
-          ),
-          p(
-            { className: 'muted repo-picker__scope-hint' },
-            'We will request read/write access to your repositories (public and private). You can revoke access anytime from your GitHub settings.'
-          )
-        );
-      }
-      if (s.kind === 'error') {
-        return div(
-          { className: 'repo-picker__error' },
-          p({ className: 'form__error' }, s.message),
-          button({ className: 'btn', onclick: reload }, 'Retry')
-        );
-      }
-      // ready
-      if (s.repos.length === 0) {
-        return div(
-          { className: 'repo-picker__empty' },
-          p(
-            { className: 'muted' },
-            s.hasNextPage
-              ? 'No repositories on this page. Load more to check the rest, or use the Manual tab to import any repo by URL.'
-              : 'No repositories found on your GitHub account. You can still use the Manual tab to import any repo by URL.'
-          ),
-          div(
-            { className: 'repo-picker__empty-actions' },
-            s.hasNextPage
-              ? button(
-                  {
-                    className: 'btn btn--sm',
-                    onclick: onLoadMore,
-                    disabled: s.loadingMore,
-                  },
-                  s.loadingMore ? 'Loading…' : 'Load more'
-                )
-              : null,
-            reactive(disconnecting, (d) =>
-              button(
-                {
-                  className: 'btn btn--sm repo-picker__disconnect',
-                  onclick: onDisconnect,
-                  disabled: d,
-                },
-                d ? 'Disconnecting…' : 'Disconnect GitHub'
-              )
-            )
-          )
-        );
-      }
-      return div(
-        // Input lives OUTSIDE the reactive(search, ...) wrapper. With elit's
-        // controlled-input model, putting the input inside reactive(search)
-        // re-creates the <input> element on every keystroke (because the
-        // callback returns a new VNode each time the state changes), which
-        // makes the field lose focus mid-word and "swallow" characters.
-        // bindValue wires up two-way binding via an internal native-binding
-        // marker — elit's reconciler then updates the existing input's
-        // `value` property directly without recreating the element, and the
-        // reactive(search) below still re-renders the count + filtered list
-        // when the value changes.
-        input({
-          className: 'repo-picker__search',
-          type: 'text',
-          placeholder: 'Filter repos by name…',
-          ...bindValue(search),
-        }),
-        reactive(search, (q) => {
-          const filter = q.trim().toLowerCase();
-          const filtered = filter
-            ? s.repos.filter((r) => r.fullName.toLowerCase().includes(filter))
-            : s.repos;
-          // "filtered of loaded" makes it explicit that the search applies
-          // to the loaded set only — Load more expands the searchable pool.
-          const countText = filter
-            ? `${filtered.length} of ${s.repos.length} loaded`
-            : `${s.repos.length} loaded`;
-          return div(
-            div(
-              { className: 'repo-picker__meta-row' },
-              p(
-                { className: 'muted repo-picker__count' },
-                countText
-                + (s.connectedAt ? ` · connected ${new Date(s.connectedAt).toLocaleDateString()}` : '')
-              ),
-              reactive(disconnecting, (d) =>
+    {
+      className: 'dialog-overlay',
+      // Backdrop click closes the dialog. Same effect as ยกเลิก — fire onClose
+      // without committing. The dialog body stops propagation so clicks
+      // inside don't bubble up here.
+      onclick: onClose,
+    },
+    div(
+      {
+        className: 'dialog',
+        onclick: (e: Event) => e.stopPropagation(),
+      },
+      // Header: title + close X
+      div(
+        { className: 'dialog__header' },
+        h2({ className: 'dialog__title' }, 'เลือก repo จาก GitHub'),
+        button(
+          {
+            className: 'dialog__close',
+            onclick: onClose,
+            'aria-label': 'close',
+            type: 'button',
+          },
+          '×'
+        )
+      ),
+      // Body: the existing picker UI (state machine + search + list + load
+      // more + connect CTA). Unchanged from when this was inline — only
+      // the wrapping changed.
+      div(
+        { className: 'dialog__body repo-picker' },
+        reactive(state, (s) => {
+          if (s.kind === 'loading') {
+            return p({ className: 'muted' }, 'Loading your GitHub repos…');
+          }
+          if (s.kind === 'need_connect') {
+            return div(
+              { className: 'repo-picker__connect' },
+              p({ className: 'muted' }, s.message),
+              reactive(connecting, (c) =>
                 button(
-                  {
-                    className: 'btn btn--sm repo-picker__disconnect',
-                    onclick: onDisconnect,
-                    disabled: d,
-                    title: 'Revoke web-deploy\'s GitHub access and clear your stored token',
-                  },
-                  d ? 'Disconnecting…' : 'Disconnect'
+                  { className: 'btn btn--primary', onclick: onConnect, disabled: c },
+                  c ? 'Connecting…' : 'Connect GitHub'
+                )
+              ),
+              p(
+                { className: 'muted repo-picker__scope-hint' },
+                'We will request read/write access to your repositories (public and private). You can revoke access anytime from your GitHub settings.'
+              )
+            );
+          }
+          if (s.kind === 'error') {
+            return div(
+              { className: 'repo-picker__error' },
+              p({ className: 'form__error' }, s.message),
+              button({ className: 'btn', onclick: reload }, 'Retry')
+            );
+          }
+          // ready
+          if (s.repos.length === 0) {
+            return div(
+              { className: 'repo-picker__empty' },
+              p(
+                { className: 'muted' },
+                s.hasNextPage
+                  ? 'No repositories on this page. Load more to check the rest, or use the Manual tab to import any repo by URL.'
+                  : 'No repositories found on your GitHub account. You can still use the Manual tab to import any repo by URL.'
+              ),
+              div(
+                { className: 'repo-picker__empty-actions' },
+                s.hasNextPage
+                  ? button(
+                      {
+                        className: 'btn btn--sm',
+                        onclick: onLoadMore,
+                        disabled: s.loadingMore,
+                      },
+                      s.loadingMore ? 'Loading…' : 'Load more'
+                    )
+                  : null,
+                reactive(disconnecting, (d) =>
+                  button(
+                    {
+                      className: 'btn btn--sm repo-picker__disconnect',
+                      onclick: onDisconnect,
+                      disabled: d,
+                    },
+                    d ? 'Disconnecting…' : 'Disconnect GitHub'
+                  )
                 )
               )
-            ),
-            filtered.length === 0
-              ? p(
-                  { className: 'muted' },
-                  filter
-                    ? 'No matches in loaded repos. Try Load more or a different search.'
-                    : 'No matches. Try a different search.'
-                )
-              : div(
-                  { className: 'repo-picker__list' },
-                  ...filtered.map((repo) =>
-                    div(
+            );
+          }
+          return div(
+            // Input lives OUTSIDE the reactive(search, ...) wrapper. With elit's
+            // controlled-input model, putting the input inside reactive(search)
+            // re-creates the <input> element on every keystroke (because the
+            // callback returns a new VNode each time the state changes), which
+            // makes the field lose focus mid-word and "swallow" characters.
+            // bindValue wires up two-way binding via an internal native-binding
+            // marker — elit's reconciler then updates the existing input's
+            // `value` property directly without recreating the element, and the
+            // reactive(search) below still re-renders the count + filtered list
+            // when the value changes.
+            input({
+              className: 'repo-picker__search',
+              type: 'text',
+              placeholder: 'Filter repos by name…',
+              ...bindValue(search),
+            }),
+            reactive(search, (q) => {
+              const filter = q.trim().toLowerCase();
+              const filtered = filter
+                ? s.repos.filter((r) => r.fullName.toLowerCase().includes(filter))
+                : s.repos;
+              // "filtered of loaded" makes it explicit that the search applies
+              // to the loaded set only — Load more expands the searchable pool.
+              const countText = filter
+                ? `${filtered.length} of ${s.repos.length} loaded`
+                : `${s.repos.length} loaded`;
+              return div(
+                div(
+                  { className: 'repo-picker__meta-row' },
+                  p(
+                    { className: 'muted repo-picker__count' },
+                    countText
+                    + (s.connectedAt ? ` · connected ${new Date(s.connectedAt).toLocaleDateString()}` : '')
+                  ),
+                  reactive(disconnecting, (d) =>
+                    button(
                       {
-                        className: `repo-card${
-                          repo.fullName === selectedFullName ? ' repo-card--selected' : ''
-                        }`,
-                        onclick: () => onSelect(repo),
+                        className: 'btn btn--sm repo-picker__disconnect',
+                        onclick: onDisconnect,
+                        disabled: d,
+                        title: 'Revoke web-deploy\'s GitHub access and clear your stored token',
                       },
-                      div(
-                        { className: 'repo-card__header' },
-                        span({ className: 'repo-card__name' }, repo.fullName),
-                        repo.private
-                          ? span({ className: 'repo-card__badge repo-card__badge--private' }, 'private')
-                          : span({ className: 'repo-card__badge repo-card__badge--public' }, 'public')
-                      ),
-                      repo.description
-                        ? p({ className: 'repo-card__desc' }, repo.description)
-                        : null,
-                      div(
-                        { className: 'repo-card__meta' },
-                        span({}, `default: ${repo.defaultBranch}`),
-                        repo.updatedAt
-                          ? span({}, ` · updated ${new Date(repo.updatedAt).toLocaleDateString()}`)
-                          : null
-                      ),
-                      a(
-                        {
-                          className: 'repo-card__link',
-                          href: repo.htmlUrl,
-                          target: '_blank',
-                          // Stop click propagation so opening the GitHub page
-                          // doesn't also select the repo.
-                          onclick: (e: Event) => e.stopPropagation(),
-                        },
-                        'Open in GitHub ↗'
-                      )
+                      d ? 'Disconnecting…' : 'Disconnect'
                     )
                   )
                 ),
-            // Load more lives at the bottom of the list section. Hidden when
-            // there are no more pages OR while a load is in progress (the
-            // button label swap covers the in-flight case, but we also keep
-            // it clickable for retries after an error since hasNextPage is
-            // still true then).
-            s.hasNextPage
-              ? div(
-                  { className: 'repo-picker__load-more' },
-                  button(
-                    {
-                      className: 'btn btn--sm',
-                      onclick: onLoadMore,
-                      disabled: s.loadingMore,
-                    },
-                    s.loadingMore ? 'Loading…' : 'Load more'
-                  )
-                )
-              : null
+                filtered.length === 0
+                  ? p(
+                      { className: 'muted' },
+                      filter
+                        ? 'No matches in loaded repos. Try Load more or a different search.'
+                        : 'No matches. Try a different search.'
+                    )
+                  : div(
+                      { className: 'repo-picker__list' },
+                      ...filtered.map((repo) =>
+                        div(
+                          {
+                            className: `repo-card${
+                              repo.fullName === pendingFullName.value ? ' repo-card--selected' : ''
+                            }`,
+                            // Two-step commit: card click only updates the
+                            // pending highlight. The ยืนยัน button in the dialog
+                            // footer is what actually fires onSelect + closes.
+                            onclick: () => {
+                              pendingFullName.value = repo.fullName;
+                            },
+                          },
+                          div(
+                            { className: 'repo-card__header' },
+                            span({ className: 'repo-card__name' }, repo.fullName),
+                            repo.private
+                              ? span({ className: 'repo-card__badge repo-card__badge--private' }, 'private')
+                              : span({ className: 'repo-card__badge repo-card__badge--public' }, 'public')
+                          ),
+                          repo.description
+                            ? p({ className: 'repo-card__desc' }, repo.description)
+                            : null,
+                          div(
+                            { className: 'repo-card__meta' },
+                            span({}, `default: ${repo.defaultBranch}`),
+                            repo.updatedAt
+                              ? span({}, ` · updated ${new Date(repo.updatedAt).toLocaleDateString()}`)
+                              : null
+                          ),
+                          a(
+                            {
+                              className: 'repo-card__link',
+                              href: repo.htmlUrl,
+                              target: '_blank',
+                              // Stop click propagation so opening the GitHub page
+                              // doesn't also select the repo.
+                              onclick: (e: Event) => e.stopPropagation(),
+                            },
+                            'Open in GitHub ↗'
+                          )
+                        )
+                      )
+                    ),
+                // Load more lives at the bottom of the list section. Hidden when
+                // there are no more pages OR while a load is in progress (the
+                // button label swap covers the in-flight case, but we also keep
+                // it clickable for retries after an error since hasNextPage is
+                // still true then).
+                s.hasNextPage
+                  ? div(
+                      { className: 'repo-picker__load-more' },
+                      button(
+                        {
+                          className: 'btn btn--sm',
+                          onclick: onLoadMore,
+                          disabled: s.loadingMore,
+                        },
+                        s.loadingMore ? 'Loading…' : 'Load more'
+                      )
+                    )
+                  : null
+              );
+            })
           );
         })
-      );
-    })
+      ),
+      // Footer: ยกเลิก + ยืนยัน. ยืนยัน is disabled until BOTH (a) the user
+      // has highlighted a repo (pendingFullName !== null) AND (b) the list
+      // has finished loading (state.kind === 'ready') — otherwise reopening
+      // the dialog with a stale initial highlight would let the user click
+      // ยืนยัน before confirm() can find the matching repo object, and the
+      // click would silently no-op. Reactive on a computed keeps both
+      // dependencies in one flat subscription (no nesting flakiness).
+      div(
+        { className: 'dialog__footer' },
+        button(
+          { className: 'btn', onclick: onClose, type: 'button' },
+          'ยกเลิก'
+        ),
+        reactive(
+          computed(
+            [pendingFullName, state],
+            (sel, s) => ({ sel, ready: s.kind === 'ready' })
+          ),
+          ({ sel, ready }) =>
+            button(
+              {
+                className: 'btn btn--primary',
+                onclick: confirm,
+                disabled: sel === null || !ready,
+                type: 'button',
+                title:
+                  sel === null
+                    ? 'Click a repo to select it first'
+                    : !ready
+                      ? 'Waiting for repo list to load…'
+                      : 'Confirm selection',
+              },
+              'ยืนยัน'
+            )
+        )
+      )
+    )
   );
 }

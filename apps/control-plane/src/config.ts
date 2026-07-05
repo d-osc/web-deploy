@@ -17,6 +17,19 @@ export interface AppConfig {
     github: OAuthProviderConfig | null;
     google: OAuthProviderConfig | null;
     /**
+     * GitLab OAuth app credentials for the "Import from GitLab" repos flow.
+     * Distinct from github/google: this does NOT enable login-with-GitLab —
+     * only the per-user repo-import picker. Driven by OAUTH_GITLAB_CLIENT_ID
+     * + OAUTH_GITLAB_CLIENT_SECRET env vars.
+     */
+    gitlab: OAuthProviderConfig | null;
+    /**
+     * Bitbucket OAuth app credentials for the "Import from Bitbucket" repos
+     * flow. Same lifecycle as gitlab — repos-only, no login-with-Bitbucket.
+     * Driven by OAUTH_BITBUCKET_CLIENT_ID + OAUTH_BITBUCKET_CLIENT_SECRET.
+     */
+    bitbucket: OAuthProviderConfig | null;
+    /**
      * Base URL the OAuth provider redirects to after callback. Must match
      * the dashboard origin exactly. Defaults to http://localhost:4000 in
      * dev; override with `OAUTH_REDIRECT_BASE` for production.
@@ -85,6 +98,8 @@ export const config: AppConfig = {
   oauth: {
     github: readOAuthProvider('OAUTH_GITHUB'),
     google: readOAuthProvider('OAUTH_GOOGLE'),
+    gitlab: readOAuthProvider('OAUTH_GITLAB'),
+    bitbucket: readOAuthProvider('OAUTH_BITBUCKET'),
     redirectBase: readEnv('OAUTH_REDIRECT_BASE', 'http://localhost:4000'),
   },
   dashboardUrl: readEnv('WEB_DEPLOY_DASHBOARD_URL', 'http://localhost:4000'),

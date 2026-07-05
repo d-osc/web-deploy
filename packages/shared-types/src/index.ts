@@ -1,16 +1,16 @@
 /**
  * Git hosting provider for a project's source.
  *
- *   github — repo field is "owner/name", URL is built as github.com/<repo>.git
- *   gitlab — repo field is "owner/name", URL is built as gitlab.com/<repo>.git
- *   custom — repo field is the FULL git URL (https://... or git@...). Used
- *           by the "git clone" tab where the user pastes an arbitrary URL
- *           instead of going through an OAuth-walled garden. Public repos
- *           only in v1 — private would need a credentials helper we don't
- *           ship yet. Bitbucket-only repos also go through 'custom' for now
- *           (no dedicated Bitbucket OAuth flow yet).
+ *   github    — repo field is "owner/name", URL is built as github.com/<repo>.git
+ *   gitlab    — repo field is "owner/name", URL is built as gitlab.com/<repo>.git
+ *   bitbucket — repo field is "workspace/slug", URL is built as bitbucket.org/<repo>.git
+ *   custom    — repo field is the FULL git URL (https://... or git@...). Used
+ *               by the "git clone" tab where the user pastes an arbitrary URL
+ *               instead of going through an OAuth-walled garden. Public repos
+ *               only in v1 — private would need a credentials helper we don't
+ *               ship yet.
  */
-export type GitProvider = 'github' | 'gitlab' | 'custom';
+export type GitProvider = 'github' | 'gitlab' | 'bitbucket' | 'custom';
 
 /**
  * Result of inspecting a public git repo by shallow-cloning to a temp dir.
@@ -476,6 +476,22 @@ export interface User {
   githubRepoAccessToken?: string;
   /** ISO timestamp of the last githubRepoAccessToken write, for display. */
   githubRepoTokenUpdatedAt?: string;
+  /**
+   * AES-256-GCM blob of the GitLab access token issued by the
+   * "Import from GitLab" OAuth round-trip. Same lifecycle as the GitHub
+   * field — absent until the user connects, never returned by any API.
+   */
+  gitlabRepoAccessToken?: string;
+  /** ISO timestamp of the last gitlabRepoAccessToken write, for display. */
+  gitlabRepoTokenUpdatedAt?: string;
+  /**
+   * AES-256-GCM blob of the Bitbucket access token issued by the
+   * "Import from Bitbucket" OAuth round-trip. Same lifecycle as the GitHub
+   * field — absent until the user connects, never returned by any API.
+   */
+  bitbucketRepoAccessToken?: string;
+  /** ISO timestamp of the last bitbucketRepoAccessToken write, for display. */
+  bitbucketRepoTokenUpdatedAt?: string;
 }
 
 /**
@@ -501,6 +517,66 @@ export interface GitHubRepoListResponse {
   /** 1-indexed page number returned by this response. */
   page: number;
   /** True when GitHub indicates another page of results is available. */
+  hasNextPage: boolean;
+}
+
+/**
+ * Repo from GET /api/gitlab/repos. Trimmed projection of GitLab's
+ * /api/v4/projects response. Structurally identical to GitHubRepo but
+ * separately named so the picker UI stays self-documenting.
+ */
+export interface GitLabRepo {
+  id: number;
+  /** "group/project" — GitLab's `path_with_namespace`. */
+  fullName: string;
+  defaultBranch: string;
+  /** True when GitLab `visibility` !== 'public' (covers private + internal). */
+  private: boolean;
+  /** ISO timestamp from GitLab's `last_activity_at`. */
+  updatedAt: string;
+  description: string | null;
+  /** GitLab `web_url`. */
+  htmlUrl: string;
+}
+
+export interface GitLabRepoListResponse {
+  repos: GitLabRepo[];
+  /** ISO timestamp of the most recent gitlabRepoTokenUpdatedAt, or null. */
+  connectedAt: string | null;
+  /** 1-indexed page number returned by this response. */
+  page: number;
+  /** True when GitLab indicates another page of results is available. */
+  hasNextPage: boolean;
+}
+
+/**
+ * Repo from GET /api/bitbucket/repos. Trimmed projection of Bitbucket's
+ * /2.0/repositories response. `id` is the Bitbucket `uuid` (a string with
+ * curly braces, e.g. "{12345678-...}") — stable across renames unlike the
+ * slug, which can change if a workspace moves repos around.
+ */
+export interface BitbucketRepo {
+  /** Bitbucket UUID with curly braces — stable internal ID. */
+  id: string;
+  /** "workspace/repo-slug" — Bitbucket's `full_name`. */
+  fullName: string;
+  defaultBranch: string;
+  /** True when Bitbucket `is_private` is true. */
+  private: boolean;
+  /** ISO timestamp from Bitbucket's `updated_on`. */
+  updatedAt: string;
+  description: string | null;
+  /** Bitbucket `links.html.href`. */
+  htmlUrl: string;
+}
+
+export interface BitbucketRepoListResponse {
+  repos: BitbucketRepo[];
+  /** ISO timestamp of the most recent bitbucketRepoTokenUpdatedAt, or null. */
+  connectedAt: string | null;
+  /** 1-indexed page number returned by this response. */
+  page: number;
+  /** True when Bitbucket indicates another page of results is available. */
   hasNextPage: boolean;
 }
 
@@ -684,7 +760,13 @@ export type AuditAction =
   | 'notification.clear'
   // github integration
   | 'github.connect_repos'
-  | 'github.disconnect_repos';
+  | 'github.disconnect_repos'
+  // gitlab integration
+  | 'gitlab.connect_repos'
+  | 'gitlab.disconnect_repos'
+  // bitbucket integration
+  | 'bitbucket.connect_repos'
+  | 'bitbucket.disconnect_repos';
 
 /**
  * A single audit event. `actorUserId` is null for unauthenticated (rare —

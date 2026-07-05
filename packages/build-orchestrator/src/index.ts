@@ -90,12 +90,12 @@ export function listSupportedFrameworks(): string[] {
 
 function gitRepoUrl(provider: GitProvider, repo: string): string {
   // 'custom' provider: repo is already a full git URL (https://... or git@...).
-  // Returned as-is so kaniko can clone directly. github/gitlab use the
-  // "owner/name" shorthand and need URL construction.
+  // Returned as-is so kaniko can clone directly. github/gitlab/bitbucket use
+  // the "owner/name" or "workspace/slug" shorthand and need URL construction.
   if (provider === 'custom') return repo;
-  return provider === 'gitlab'
-    ? `https://gitlab.com/${repo}.git`
-    : `https://github.com/${repo}.git`;
+  if (provider === 'gitlab') return `https://gitlab.com/${repo}.git`;
+  if (provider === 'bitbucket') return `https://bitbucket.org/${repo}.git`;
+  return `https://github.com/${repo}.git`;
 }
 
 /**

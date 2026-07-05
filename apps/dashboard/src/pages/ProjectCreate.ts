@@ -3,8 +3,10 @@ import { createState, reactive, bindValue, computed } from 'elit/state';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
 import { GitHubRepoPicker } from '../components/GitHubRepoPicker.ts';
+import { GitLabRepoPicker } from '../components/GitLabRepoPicker.ts';
+import { BitbucketRepoPicker } from '../components/BitbucketRepoPicker.ts';
 import { inspectZip, detectEngine } from '../utils/zip-inspect.ts';
-import type { Engine, GitHubRepo, GitInspectionResult } from '@web-deploy/shared-types';
+import type { Engine, GitHubRepo, GitLabRepo, BitbucketRepo, GitInspectionResult } from '@web-deploy/shared-types';
 
 /**
  * Engines the user can pick from. Framework is intentionally NOT in this
@@ -31,13 +33,23 @@ const SKIP_INSTALL = '';
 const SKIP_BUILD = '';
 
 /**
+ * Reactive state cell — `State` isn't exported from elit/state, so derive it.
+ * Used by ScriptDraftRow below for per-row key/value cells (same pattern as
+ * EnvVars.ts + Scripts.ts: each row's fields are independent State<> so
+ * bindValue / oninput can update them WITHOUT re-rendering the parent and
+ * yanking input focus mid-keystroke).
+ */
+type State<T> = ReturnType<typeof createState<T>>;
+
+/**
  * One editable row in the inline scripts editor. `name` is the script key
- * (e.g. "start", "build:prod"), `value` is the command string. Same shape
- * as Scripts.ts so we can mirror validation logic.
+ * (e.g. "start", "build:prod"), `value` is the command string. Per-row
+ * State<> cells mirror Scripts.ts — typing in name/value updates only that
+ * row's state, never re-rendering the editor or losing input focus.
  */
 interface ScriptDraftRow {
-  name: string;
-  value: string;
+  name: State<string>;
+  value: State<string>;
 }
 
 /**
@@ -60,8 +72,8 @@ const MAX_ZIP_BYTES = 100 * 1024 * 1024;
  *   manual    — zip upload (always first; primary flow)
  *   clone     — paste a raw git URL (public repo only in v1)
  *   github    — pick from authed user's GitHub repos (OAuth flow)
- *   gitlab    — placeholder; OAuth flow not implemented yet
- *   bitbucket — placeholder; OAuth flow not implemented yet
+ *   gitlab    — pick from authed user's GitLab projects (OAuth flow)
+ *   bitbucket — pick from authed user's Bitbucket repositories (OAuth flow)
  */
 type Tab = 'manual' | 'clone' | 'github' | 'gitlab' | 'bitbucket';
 
@@ -94,6 +106,53 @@ export function ProjectCreatePage() {
    * configured later via Settings → Scripts.
    */
   const selectedRepoPrivate = createState(false);
+  /**
+   * Whether the GitHub repo picker dialog is open. The dialog is
+   * mount-on-open (rendered only when this is true) so its background
+   * reload() doesn't run while hidden. Reset to false on tab switch and
+   * after a successful ยืนยัน.
+   */
+  const pickerOpen = createState(false);
+
+  /**
+   * GitLab equivalents of the GitHub import state above. Kept separate
+   * (rather than reusing the GitHub cells) so a stale value from one tab
+   * can't leak into the other, and so each picker's reload() doesn't race
+   * with the other. Reset on tab switch + after ยืนยัน, same as GitHub.
+   *
+   * `gitlabInspecting` is the equivalent of `gitVerifying` for the GitHub
+   * tab — true while the inspect-git endpoint is shallow-cloning the
+   * picked GitLab project to read its package.json. `gitlabSubmitDisabled`
+   * + `gitlabSubmitLabel` are computed views used by the GitLab form's
+   * submit button.
+   */
+  const gitlabPickerOpen = createState(false);
+  const gitlabInspecting = createState(false);
+  const gitlabSubmitDisabled = computed(
+    [loading, gitlabInspecting],
+    (l, v) => l || v
+  );
+  const gitlabSubmitLabel = computed(
+    [loading, gitlabInspecting],
+    (l, v) => (l ? 'Creating...' : v ? 'Inspecting…' : 'Create project')
+  );
+
+  /**
+   * Bitbucket equivalents of the GitLab import state above. Same pattern:
+   * kept separate so stale values don't leak between tabs and each picker's
+   * reload() doesn't race with the others. Reset on tab switch + after
+   * ยืนยัน, same as GitHub + GitLab.
+   */
+  const bitbucketPickerOpen = createState(false);
+  const bitbucketInspecting = createState(false);
+  const bitbucketSubmitDisabled = computed(
+    [loading, bitbucketInspecting],
+    (l, v) => l || v
+  );
+  const bitbucketSubmitLabel = computed(
+    [loading, bitbucketInspecting],
+    (l, v) => (l ? 'Creating...' : v ? 'Inspecting…' : 'Create project')
+  );
 
   // Clone-only state — user pastes a raw git URL (https://... or git@...).
   // Server stores it as gitSource={provider:'custom', repo:<url>, branch}.
@@ -167,6 +226,10 @@ export function ProjectCreatePage() {
   );
 
   function onRepoSelected(repoPick: GitHubRepo) {
+    // The dialog calls this from its ยืนยัน footer button. Close it first
+    // so the user sees the form reveal underneath immediately, before the
+    // (possibly slow) package.json inspection kicks off.
+    pickerOpen.value = false;
     selectedRepoFullName.value = repoPick.fullName;
     selectedRepoPrivate.value = repoPick.private;
     // Default project name = repo's name segment (after the slash).
@@ -192,35 +255,110 @@ export function ProjectCreatePage() {
     // Server's inspect-git doesn't care that the URL came from GitHub's
     // API vs a paste — it just clones. We reuse the exact same seeding
     // logic as onVerifyGit so the editor reveals identically.
-    void inspectGitHubRepoForImport(repoPick.fullName);
+    void inspectRepoForImport('github', repoPick.fullName);
   }
 
   /**
-   * Background inspection for the Import from GitHub tab. Triggered
-   * automatically by onRepoSelected for public repos. Mirrors onVerifyGit's
+   * GitLab equivalent of onRepoSelected. Same shape, same state cells
+   * (selectedRepoFullName etc. are tab-exclusive so they're reused), only
+   * the dialog state (`gitlabPickerOpen`) and inspection flag
+   * (`gitlabInspecting`) differ. Inspection routes through the same
+   * provider-parameterized helper as GitHub.
+   */
+  function onGitLabRepoSelected(repoPick: GitLabRepo) {
+    gitlabPickerOpen.value = false;
+    selectedRepoFullName.value = repoPick.fullName;
+    selectedRepoPrivate.value = repoPick.private;
+    const nameSegment = repoPick.fullName.split('/')[1] ?? repoPick.fullName;
+    name.value = nameSegment;
+    repo.value = repoPick.fullName;
+    branch.value = repoPick.defaultBranch;
+    error.value = '';
+    detectedScripts.value = {};
+    draftScripts.value = [];
+    pickedStart.value = '';
+    pickedBuild.value = SKIP_BUILD;
+    pickedInstall.value = SKIP_INSTALL;
+    engineTouched.value = false;
+    if (repoPick.private) return;
+    void inspectRepoForImport('gitlab', repoPick.fullName);
+  }
+
+  /**
+   * Bitbucket equivalent of onGitLabRepoSelected. Same shape, same state
+   * cells (selectedRepoFullName etc. are tab-exclusive so they're reused),
+   * only the dialog state (`bitbucketPickerOpen`) and inspection flag
+   * (`bitbucketInspecting`) differ.
+   */
+  function onBitbucketRepoSelected(repoPick: BitbucketRepo) {
+    bitbucketPickerOpen.value = false;
+    selectedRepoFullName.value = repoPick.fullName;
+    selectedRepoPrivate.value = repoPick.private;
+    // Bitbucket full_name is "workspace/repo-slug". The slug is usually a
+    // cleaner project name than the workspace, so use the second segment.
+    const nameSegment = repoPick.fullName.split('/')[1] ?? repoPick.fullName;
+    name.value = nameSegment;
+    repo.value = repoPick.fullName;
+    branch.value = repoPick.defaultBranch;
+    error.value = '';
+    detectedScripts.value = {};
+    draftScripts.value = [];
+    pickedStart.value = '';
+    pickedBuild.value = SKIP_BUILD;
+    pickedInstall.value = SKIP_INSTALL;
+    engineTouched.value = false;
+    if (repoPick.private) return;
+    void inspectRepoForImport('bitbucket', repoPick.fullName);
+  }
+
+  /**
+   * Background inspection for the Import from GitHub / GitLab / Bitbucket
+   * tabs. Triggered automatically by onRepoSelected / onGitLabRepoSelected
+   * / onBitbucketRepoSelected for public repos. Mirrors onVerifyGit's
    * seeding logic but with two differences:
    *   - No URL/string validation (we built the URL ourselves from fullName)
    *   - Doesn't overwrite the name (the picker already set it from repoPick,
    *     which is a better signal than package.json's name for imported repos
    *     where the user explicitly browsed and picked)
+   *
+   * Parameterized by provider so the same function serves all three tabs —
+   * GitHub uses gitVerifying, GitLab uses gitlabInspecting, Bitbucket uses
+   * bitbucketInspecting. The host is derived from provider.
+   *
    * On failure we don't surface an error — the form stays usable with just
    * name + engine + repo + branch. The scripts editor simply doesn't show.
    */
-  async function inspectGitHubRepoForImport(fullName: string): Promise<void> {
-    gitVerifying.value = true;
+  async function inspectRepoForImport(
+    provider: 'github' | 'gitlab' | 'bitbucket',
+    fullName: string
+  ): Promise<void> {
+    const inspectingState =
+      provider === 'gitlab'
+        ? gitlabInspecting
+        : provider === 'bitbucket'
+          ? bitbucketInspecting
+          : gitVerifying;
+    inspectingState.value = true;
     try {
-      const url = `https://github.com/${fullName}.git`;
+      const host =
+        provider === 'gitlab'
+          ? 'gitlab.com'
+          : provider === 'bitbucket'
+            ? 'bitbucket.org'
+            : 'github.com';
+      const url = `https://${host}/${fullName}.git`;
       const result = await api.inspectGitRepo(url);
       gitInspection.value = result;
       // Respect the existing engine only if the user touched the dropdown
       // between pick and inspection-completing (rare but possible). We
-      // reset engineTouched in onRepoSelected so normally detection wins.
+      // reset engineTouched in onRepoSelected/onGitLabRepoSelected so
+      // normally detection wins.
       if (!engineTouched.value) {
         engine.value = detectEngine(result.packageJson, result.files);
       }
       // Default branch from `git ls-remote --symref` is authoritative —
-      // matches what GitHub's API returned (repoPick.defaultBranch) but
-      // prefer the live value in case the API snapshot was stale.
+      // matches what the provider's API returned (repoPick.defaultBranch)
+      // but prefer the live value in case the API snapshot was stale.
       if (result.defaultBranch) {
         branch.value = result.defaultBranch;
       }
@@ -233,7 +371,10 @@ export function ProjectCreatePage() {
         }
       }
       detectedScripts.value = scriptsMap;
-      draftScripts.value = Object.entries(scriptsMap).map(([n, v]) => ({ name: n, value: v }));
+      draftScripts.value = Object.entries(scriptsMap).map(([n, v]) => ({
+        name: createState(n),
+        value: createState(v),
+      }));
       pickedStart.value = scriptsMap.start
         ? 'start'
         : Object.keys(scriptsMap).sort()[0] ?? '';
@@ -242,11 +383,11 @@ export function ProjectCreatePage() {
     } catch (err) {
       // Don't surface as an error — keep the form usable. Log so it's
       // debuggable if a user reports "scripts editor never showed up".
-      console.warn('[ProjectCreate] github import inspect-git failed:', err);
+      console.warn(`[ProjectCreate] ${provider} import inspect-git failed:`, err);
       detectedScripts.value = {};
       draftScripts.value = [];
     } finally {
-      gitVerifying.value = false;
+      inspectingState.value = false;
     }
   }
 
@@ -329,8 +470,8 @@ export function ProjectCreatePage() {
     // draft are tracked implicitly — on submit we compare against
     // detectedScripts to decide whether to send customScripts.
     draftScripts.value = Object.entries(detectedScriptsMap).map(([name, value]) => ({
-      name,
-      value,
+      name: createState(name),
+      value: createState(value),
     }));
     // Seed the inline picker defaults to mirror what the server would pick
     // anyway (start='start' or first script, build='build' if present, no
@@ -353,42 +494,33 @@ export function ProjectCreatePage() {
   // customScripts to the server (skip the round-trip when nothing changed).
 
   function addScriptRow(): void {
-    draftScripts.value = [...draftScripts.value, { name: '', value: '' }];
+    // Per-row State<> cells: each new row starts with empty name + value,
+    // independent of sibling rows. bindValue / oninput update these cells
+    // directly without re-rendering the editor.
+    draftScripts.value = [
+      ...draftScripts.value,
+      { name: createState(''), value: createState('') },
+    ];
   }
 
   function removeScriptRow(index: number): void {
     const removed = draftScripts.value[index];
+    if (!removed) return;
+    const removedName = removed.name.value;
     const next = draftScripts.value.filter((_, i) => i !== index);
     draftScripts.value = next;
     // Keep radio selections pointing at a real row. If the removed row was
     // picked for start/build/install, fall back to sensible defaults.
-    if (removed && pickedStart.value === removed.name) {
-      pickedStart.value = next[0]?.name ?? '';
+    if (pickedStart.value === removedName) {
+      pickedStart.value = next[0]?.name.value ?? '';
     }
-    if (removed && pickedBuild.value === removed.name) {
-      pickedBuild.value = next.find((r) => r.name === 'build')?.name ?? SKIP_BUILD;
+    if (pickedBuild.value === removedName) {
+      pickedBuild.value =
+        next.find((r) => r.name.value === 'build')?.name.value ?? SKIP_BUILD;
     }
-    if (removed && pickedInstall.value === removed.name) {
+    if (pickedInstall.value === removedName) {
       pickedInstall.value = SKIP_INSTALL;
     }
-  }
-
-  function updateScriptName(index: number, name: string): void {
-    const old = draftScripts.value[index];
-    if (!old) return;
-    draftScripts.value = draftScripts.value.map((row, i) =>
-      i === index ? { ...row, name } : row
-    );
-    // Keep radio selections in sync with renames.
-    if (pickedStart.value === old.name) pickedStart.value = name;
-    if (pickedBuild.value === old.name) pickedBuild.value = name;
-    if (pickedInstall.value === old.name) pickedInstall.value = name;
-  }
-
-  function updateScriptValue(index: number, value: string): void {
-    draftScripts.value = draftScripts.value.map((row, i) =>
-      i === index ? { ...row, value } : row
-    );
   }
 
   function pickStart(name: string): void {
@@ -412,17 +544,18 @@ export function ProjectCreatePage() {
     const rows = draftScripts.value;
     const seen: Record<string, true> = {};
     for (const row of rows) {
-      const n = row.name.trim();
+      const n = row.name.value.trim();
       if (!n) return 'Every script needs a name. Empty rows can\'t be saved.';
       if (!SCRIPT_NAME_PATTERN.test(n)) {
         return `Invalid script name "${n}" — use letters, digits, hyphens, underscores, or colons. Must start with a letter or underscore.`;
       }
       if (n in seen) return `Duplicate script name "${n}".`;
       seen[n] = true;
-      if (!row.value.trim()) {
+      const v = row.value.value;
+      if (!v.trim()) {
         return `Script "${n}" has an empty command. Set a value or remove the row.`;
       }
-      if (row.value.length > 1024) {
+      if (v.length > 1024) {
         return `Script "${n}" is too long (max 1024 chars).`;
       }
     }
@@ -430,7 +563,7 @@ export function ProjectCreatePage() {
       return 'Add at least one script — the runtime entrypoint has to point somewhere.';
     }
     const names: Record<string, true> = {};
-    for (const r of rows) names[r.name.trim()] = true;
+    for (const r of rows) names[r.name.value.trim()] = true;
     if (!(pickedStart.value in names)) {
       return 'Pick which script runs at startup (the "Start" radio must point at an existing row).';
     }
@@ -455,7 +588,7 @@ export function ProjectCreatePage() {
     if (rows.length !== detectedEntries.length) return true;
     // Compare as a map (order doesn't matter for "modified")
     const draftMap: Record<string, string> = {};
-    for (const r of rows) draftMap[r.name.trim()] = r.value;
+    for (const r of rows) draftMap[r.name.value.trim()] = r.value.value;
     for (const [k, v] of detectedEntries) {
       if (draftMap[k] !== v) return true;
     }
@@ -498,7 +631,7 @@ export function ProjectCreatePage() {
         // which the server treats as "no script overrides, use package.json
         // defaults via the build job's package.json read".
         customScripts: Object.fromEntries(
-          draftScripts.value.map((r) => [r.name.trim(), r.value])
+          draftScripts.value.map((r) => [r.name.value.trim(), r.value.value])
         ),
         installScript: pickedInstall.value,
         buildScript: pickedBuild.value,
@@ -518,10 +651,104 @@ export function ProjectCreatePage() {
   }
 
   /**
+   * Submit handler for the Import from GitLab tab. Identical to
+   * onSubmitImport except gitSource.provider = 'gitlab'. The build
+   * orchestrator's `gitRepoUrl()` already maps 'gitlab' to
+   * https://gitlab.com/<repo>.git so the kaniko job clones from GitLab.
+   */
+  async function onSubmitGitLabImport(e: Event) {
+    e.preventDefault();
+    if (loading.value) return;
+    error.value = '';
+    if (!name.value.trim() || !repo.value.trim()) {
+      error.value = 'Name and project are required';
+      return;
+    }
+    const scriptsError = validateScripts();
+    if (scriptsError) {
+      error.value = scriptsError;
+      return;
+    }
+    loading.value = true;
+    try {
+      const project = await api.createProject({
+        name: name.value.trim(),
+        engine: engine.value,
+        gitSource: {
+          provider: 'gitlab',
+          repo: repo.value.trim(),
+          branch: branch.value.trim() || 'main',
+        },
+        customScripts: Object.fromEntries(
+          draftScripts.value.map((r) => [r.name.value.trim(), r.value.value])
+        ),
+        installScript: pickedInstall.value,
+        buildScript: pickedBuild.value,
+        startScript: pickedStart.value,
+      });
+      if (draftScripts.value.length > 0) {
+        router.push(`/projects/${project.id}/scripts`);
+      } else {
+        router.push(`/projects/${project.id}`);
+      }
+    } catch (err) {
+      error.value = (err as Error).message;
+      loading.value = false;
+    }
+  }
+
+  /**
+   * Submit handler for the Import from Bitbucket tab. Identical to
+   * onSubmitGitLabImport except gitSource.provider = 'bitbucket'. The build
+   * orchestrator's `gitRepoUrl()` already maps 'bitbucket' to
+   * https://bitbucket.org/<repo>.git so the kaniko job clones from
+   * Bitbucket.
+   */
+  async function onSubmitBitbucketImport(e: Event) {
+    e.preventDefault();
+    if (loading.value) return;
+    error.value = '';
+    if (!name.value.trim() || !repo.value.trim()) {
+      error.value = 'Name and repository are required';
+      return;
+    }
+    const scriptsError = validateScripts();
+    if (scriptsError) {
+      error.value = scriptsError;
+      return;
+    }
+    loading.value = true;
+    try {
+      const project = await api.createProject({
+        name: name.value.trim(),
+        engine: engine.value,
+        gitSource: {
+          provider: 'bitbucket',
+          repo: repo.value.trim(),
+          branch: branch.value.trim() || 'main',
+        },
+        customScripts: Object.fromEntries(
+          draftScripts.value.map((r) => [r.name.value.trim(), r.value.value])
+        ),
+        installScript: pickedInstall.value,
+        buildScript: pickedBuild.value,
+        startScript: pickedStart.value,
+      });
+      if (draftScripts.value.length > 0) {
+        router.push(`/projects/${project.id}/scripts`);
+      } else {
+        router.push(`/projects/${project.id}`);
+      }
+    } catch (err) {
+      error.value = (err as Error).message;
+      loading.value = false;
+    }
+  }
+
+  /**
    * Verify handler for the Git clone tab — mirrors onFileSelected's
    * progressive-disclosure flow. The user pastes a URL, clicks ตรวจสอบ,
    * and we ask the server to shallow-clone it (server-side; browsers can't
-   * run git). On success, we populate name + engine + branch + scripts from
    * the inspection result and reveal the rest of the form. On failure, the
    * error surfaces inline and gitVerified stays false so submit is blocked.
    *
@@ -573,7 +800,10 @@ export function ProjectCreatePage() {
         }
       }
       detectedScripts.value = scriptsMap;
-      draftScripts.value = Object.entries(scriptsMap).map(([n, v]) => ({ name: n, value: v }));
+      draftScripts.value = Object.entries(scriptsMap).map(([n, v]) => ({
+        name: createState(n),
+        value: createState(v),
+      }));
       pickedStart.value = scriptsMap.start
         ? 'start'
         : Object.keys(scriptsMap).sort()[0] ?? '';
@@ -633,7 +863,7 @@ export function ProjectCreatePage() {
         // detectedScripts (no server-side zip extraction) so customScripts
         // IS the source of truth. Picker selections ride along.
         customScripts: Object.fromEntries(
-          draftScripts.value.map((r) => [r.name.trim(), r.value])
+          draftScripts.value.map((r) => [r.name.value.trim(), r.value.value])
         ),
         installScript: pickedInstall.value,
         buildScript: pickedBuild.value,
@@ -672,7 +902,7 @@ export function ProjectCreatePage() {
       // uses detectedScripts verbatim, keeping the project record cleaner.
       const customScripts = scriptsWereModified()
         ? Object.fromEntries(
-            draftScripts.value.map((r) => [r.name.trim(), r.value])
+            draftScripts.value.map((r) => [r.name.value.trim(), r.value.value])
           )
         : undefined;
       const project = await api.createProjectFromZip(
@@ -709,6 +939,9 @@ export function ProjectCreatePage() {
     error.value = '';
     selectedRepoFullName.value = null;
     selectedRepoPrivate.value = false;
+    pickerOpen.value = false;
+    gitlabPickerOpen.value = false;
+    bitbucketPickerOpen.value = false;
     repo.value = '';
     branch.value = 'main';
     cloneUrl.value = '';
@@ -787,10 +1020,56 @@ export function ProjectCreatePage() {
             { className: 'muted' },
             'Pick a repo from your GitHub account. We will create the project with sensible defaults — you can rename it before creating.'
           ),
-          GitHubRepoPicker({
-            onSelect: onRepoSelected,
-            selectedFullName: selectedRepoFullName.value,
-          }),
+          // Trigger row: shows the currently-picked repo's full name (when
+          // any) plus a button to open the picker dialog. Label swaps to
+          // "เปลี่ยน repo" once a repo is committed so the user knows they
+          // can re-pick. Disabled while the dialog is open so we don't mount
+          // a second picker underneath the same overlay.
+          div(
+            { className: 'repo-picker__trigger-row' },
+            reactive(selectedRepoFullName, (sel) =>
+              sel
+                ? div(
+                    { className: 'repo-picker__current' },
+                    span({ className: 'repo-picker__current-label' }, 'Repo: '),
+                    span({ className: 'repo-picker__current-name' }, sel)
+                  )
+                : null
+            ),
+            reactive(
+              computed(
+                [pickerOpen, selectedRepoFullName],
+                (op, sel) => ({ op, sel })
+              ),
+              ({ op, sel }) =>
+                button(
+                  {
+                    type: 'button',
+                    className: 'btn',
+                    onclick: () => {
+                      pickerOpen.value = true;
+                    },
+                    disabled: op,
+                  },
+                  sel ? 'เปลี่ยน repo' : 'เลือก repo'
+                )
+            )
+          ),
+          // Modal picker — mount-on-open. Mount-on-demand means the dialog's
+          // background reload() of GET /api/github/repos doesn't run while
+          // hidden. Initial highlight = current committed pick (or null) so
+          // reopening after a prior selection pre-highlights that repo.
+          reactive(pickerOpen, (op) =>
+            op
+              ? GitHubRepoPicker({
+                  onSelect: onRepoSelected,
+                  onClose: () => {
+                    pickerOpen.value = false;
+                  },
+                  initialSelectedFullName: selectedRepoFullName.value,
+                })
+              : null
+          ),
           // Wrap the conditional form in a stable div root: Elit's reactive()
           // locks the root tagName from the initial render. If we returned
           // div() initially and form() after selection, the form's onsubmit
@@ -819,8 +1098,6 @@ export function ProjectCreatePage() {
                       onSubmit: onSubmitImport,
                       onAddScriptRow: addScriptRow,
                       onRemoveScriptRow: removeScriptRow,
-                      onUpdateScriptName: updateScriptName,
-                      onUpdateScriptValue: updateScriptValue,
                       onPickStart: pickStart,
                       onPickBuild: pickBuild,
                       onPickInstall: pickInstall,
@@ -861,25 +1138,175 @@ export function ProjectCreatePage() {
             },
             onAddScriptRow: addScriptRow,
             onRemoveScriptRow: removeScriptRow,
-            onUpdateScriptName: updateScriptName,
-            onUpdateScriptValue: updateScriptValue,
             onPickStart: pickStart,
             onPickBuild: pickBuild,
             onPickInstall: pickInstall,
           })
         );
       }
-      if (t === 'gitlab' || t === 'bitbucket') {
-        // Provider OAuth not implemented yet — surface a clear placeholder
-        // so the user knows the tab is intentional but the flow is pending.
-        // They can fall back to Git clone (any public repo) or Manual upload
-        // in the meantime.
+      if (t === 'gitlab') {
+        // Mirror of the github tab — same trigger-row + mount-on-open dialog
+        // + reactive form reveal pattern. Only the picker component, dialog
+        // state, and submit handler differ (gitlab variants of each).
         return div(
           p(
             { className: 'muted' },
-            t === 'gitlab'
-              ? 'GitLab import is coming soon. For now, use Git clone with a public GitLab URL, or upload a zip.'
-              : 'Bitbucket import is coming soon. For now, use Git clone with a public Bitbucket URL, or upload a zip.'
+            'Pick a project from your GitLab account. We will create the project with sensible defaults — you can rename it before creating.'
+          ),
+          div(
+            { className: 'repo-picker__trigger-row' },
+            reactive(selectedRepoFullName, (sel) =>
+              sel
+                ? div(
+                    { className: 'repo-picker__current' },
+                    span({ className: 'repo-picker__current-label' }, 'Project: '),
+                    span({ className: 'repo-picker__current-name' }, sel)
+                  )
+                : null
+            ),
+            reactive(
+              computed(
+                [gitlabPickerOpen, selectedRepoFullName],
+                (op, sel) => ({ op, sel })
+              ),
+              ({ op, sel }) =>
+                button(
+                  {
+                    type: 'button',
+                    className: 'btn',
+                    onclick: () => {
+                      gitlabPickerOpen.value = true;
+                    },
+                    disabled: op,
+                  },
+                  sel ? 'เปลี่ยน project' : 'เลือก project'
+                )
+            )
+          ),
+          reactive(gitlabPickerOpen, (op) =>
+            op
+              ? GitLabRepoPicker({
+                  onSelect: onGitLabRepoSelected,
+                  onClose: () => {
+                    gitlabPickerOpen.value = false;
+                  },
+                  initialSelectedFullName: selectedRepoFullName.value,
+                })
+              : null
+          ),
+          reactive(selectedRepoFullName, (sel) =>
+            div(
+              sel
+                ? [
+                    renderGitLabImportForm({
+                      name,
+                      engine,
+                      repo,
+                      branch,
+                      error,
+                      loading,
+                      gitlabInspecting,
+                      repoPrivate: selectedRepoPrivate,
+                      submitLabel: gitlabSubmitLabel,
+                      submitDisabled: gitlabSubmitDisabled,
+                      draftScripts,
+                      pickedStart,
+                      pickedBuild,
+                      pickedInstall,
+                      onEngineChanged,
+                      onSubmit: onSubmitGitLabImport,
+                      onAddScriptRow: addScriptRow,
+                      onRemoveScriptRow: removeScriptRow,
+                      onPickStart: pickStart,
+                      onPickBuild: pickBuild,
+                      onPickInstall: pickInstall,
+                    }),
+                  ]
+                : []
+            )
+          )
+        );
+      }
+      if (t === 'bitbucket') {
+        // Mirror of the gitlab tab — same trigger-row + mount-on-open dialog
+        // + reactive form reveal pattern. Only the picker component, dialog
+        // state, and submit handler differ (bitbucket variants of each).
+        return div(
+          p(
+            { className: 'muted' },
+            'Pick a repository from your Bitbucket account. We will create the project with sensible defaults — you can rename it before creating.'
+          ),
+          div(
+            { className: 'repo-picker__trigger-row' },
+            reactive(selectedRepoFullName, (sel) =>
+              sel
+                ? div(
+                    { className: 'repo-picker__current' },
+                    span({ className: 'repo-picker__current-label' }, 'Repository: '),
+                    span({ className: 'repo-picker__current-name' }, sel)
+                  )
+                : null
+            ),
+            reactive(
+              computed(
+                [bitbucketPickerOpen, selectedRepoFullName],
+                (op, sel) => ({ op, sel })
+              ),
+              ({ op, sel }) =>
+                button(
+                  {
+                    type: 'button',
+                    className: 'btn',
+                    onclick: () => {
+                      bitbucketPickerOpen.value = true;
+                    },
+                    disabled: op,
+                  },
+                  sel ? 'เปลี่ยน repository' : 'เลือก repository'
+                )
+            )
+          ),
+          reactive(bitbucketPickerOpen, (op) =>
+            op
+              ? BitbucketRepoPicker({
+                  onSelect: onBitbucketRepoSelected,
+                  onClose: () => {
+                    bitbucketPickerOpen.value = false;
+                  },
+                  initialSelectedFullName: selectedRepoFullName.value,
+                })
+              : null
+          ),
+          reactive(selectedRepoFullName, (sel) =>
+            div(
+              sel
+                ? [
+                    renderBitbucketImportForm({
+                      name,
+                      engine,
+                      repo,
+                      branch,
+                      error,
+                      loading,
+                      bitbucketInspecting,
+                      repoPrivate: selectedRepoPrivate,
+                      submitLabel: bitbucketSubmitLabel,
+                      submitDisabled: bitbucketSubmitDisabled,
+                      draftScripts,
+                      pickedStart,
+                      pickedBuild,
+                      pickedInstall,
+                      onEngineChanged,
+                      onSubmit: onSubmitBitbucketImport,
+                      onAddScriptRow: addScriptRow,
+                      onRemoveScriptRow: removeScriptRow,
+                      onPickStart: pickStart,
+                      onPickBuild: pickBuild,
+                      onPickInstall: pickInstall,
+                    }),
+                  ]
+                : []
+            )
           )
         );
       }
@@ -909,8 +1336,6 @@ export function ProjectCreatePage() {
           onSubmit: onSubmitManual,
           onAddScriptRow: addScriptRow,
           onRemoveScriptRow: removeScriptRow,
-          onUpdateScriptName: updateScriptName,
-          onUpdateScriptValue: updateScriptValue,
           onPickStart: pickStart,
           onPickBuild: pickBuild,
           onPickInstall: pickInstall,
@@ -978,8 +1403,6 @@ interface ImportFormProps {
   onSubmit: (e: Event) => void;
   onAddScriptRow: () => void;
   onRemoveScriptRow: (index: number) => void;
-  onUpdateScriptName: (index: number, name: string) => void;
-  onUpdateScriptValue: (index: number, value: string) => void;
   onPickStart: (name: string) => void;
   onPickBuild: (name: string) => void;
   onPickInstall: (name: string) => void;
@@ -1004,8 +1427,6 @@ interface CloneFormProps {
   onUrlChanged: () => void;
   onAddScriptRow: () => void;
   onRemoveScriptRow: (index: number) => void;
-  onUpdateScriptName: (index: number, name: string) => void;
-  onUpdateScriptValue: (index: number, value: string) => void;
   onPickStart: (name: string) => void;
   onPickBuild: (name: string) => void;
   onPickInstall: (name: string) => void;
@@ -1044,8 +1465,6 @@ function renderCloneForm(props: CloneFormProps) {
     onUrlChanged,
     onAddScriptRow,
     onRemoveScriptRow,
-    onUpdateScriptName,
-    onUpdateScriptValue,
     onPickStart,
     onPickBuild,
     onPickInstall,
@@ -1138,19 +1557,19 @@ function renderCloneForm(props: CloneFormProps) {
                   'Defaulted from the repo — change to deploy from a different branch.'
                 )
               ),
-              renderScriptsEditor({
-                draftScripts,
-                pickedStart,
-                pickedBuild,
-                pickedInstall,
-                onAddScriptRow,
-                onRemoveScriptRow,
-                onUpdateScriptName,
-                onUpdateScriptValue,
-                onPickStart,
-                onPickBuild,
-                onPickInstall,
-              }),
+              reactive(draftScripts, (rows) =>
+                renderScriptsEditor({
+                  rows,
+                  pickedStart,
+                  pickedBuild,
+                  pickedInstall,
+                  onAddScriptRow,
+                  onRemoveScriptRow,
+                  onPickStart,
+                  onPickBuild,
+                  onPickInstall,
+                })
+              ),
               reactive(error, (e) => div(e ? [p({ className: 'form__error' }, e)] : [])),
               reactive(loading, (l) =>
                 button(
@@ -1206,8 +1625,6 @@ function renderImportForm(props: ImportFormProps) {
     onSubmit,
     onAddScriptRow,
     onRemoveScriptRow,
-    onUpdateScriptName,
-    onUpdateScriptValue,
     onPickStart,
     onPickBuild,
     onPickInstall,
@@ -1255,49 +1672,369 @@ function renderImportForm(props: ImportFormProps) {
     //                           draftScripts has entries; empty detection is
     //                           a no-op block)
     //
-    // Single reactive on gitVerifying — repoPrivate is set BEFORE this form
-    // mounts (onRepoSelected assigns both selectedRepoFullName and
-    // selectedRepoPrivate in the same sync block, then this form appears
-    // via reactive(selectedRepoFullName, ...)), so reading repoPrivate.value
-    // inside the callback gives the correct value at every gitVerifying
-    // transition. Nested reactive() was flaky here — the inner sub seemed
-    // to drop on certain outer transitions.
-    reactive(gitVerifying, (v) => {
-      if (repoPrivate.value) {
-        return div(
-          p(
-            { className: 'muted form__hint' },
-            'Private repo — we can’t read its package.json from the server without credentials. You can still create the project; configure install/build/start scripts afterward from Settings → Scripts.'
-          )
-        );
+    // SINGLE reactive on a computed state that combines gitVerifying +
+    // repoPrivate + draftScripts. Previously this was nested reactive()
+    // (outer on gitVerifying, inner on draftScripts inside renderScriptsEditor)
+    // but elit's inner sub dropped on outer transitions — Add script clicks
+    // updated draftScripts but the editor never re-rendered. Flat reactive
+    // on a computed is reliable.
+    reactive(
+      computed(
+        [gitVerifying, repoPrivate, draftScripts],
+        (v, p, rows) => ({ verifying: v, isPrivate: p, rows })
+      ),
+      (s) => {
+        if (s.isPrivate) {
+          return div(
+            p(
+              { className: 'muted form__hint' },
+              'Private repo — we can’t read its package.json from the server without credentials. You can still create the project; configure install/build/start scripts afterward from Settings → Scripts.'
+            )
+          );
+        }
+        if (s.verifying) {
+          return div(
+            p(
+              { className: 'muted form__hint' },
+              'Inspecting package.json…'
+            )
+          );
+        }
+        return renderScriptsEditor({
+          rows: s.rows,
+          pickedStart,
+          pickedBuild,
+          pickedInstall,
+          onAddScriptRow,
+          onRemoveScriptRow,
+          onPickStart,
+          onPickBuild,
+          onPickInstall,
+        });
       }
-      if (v) {
-        return div(
-          p(
-            { className: 'muted form__hint' },
-            'Inspecting package.json…'
-          )
-        );
-      }
-      return renderScriptsEditor({
-        draftScripts,
-        pickedStart,
-        pickedBuild,
-        pickedInstall,
-        onAddScriptRow,
-        onRemoveScriptRow,
-        onUpdateScriptName,
-        onUpdateScriptValue,
-        onPickStart,
-        onPickBuild,
-        onPickInstall,
-      });
-    }),
+    ),
     reactive(error, (e) => div(e ? [p({ className: 'form__error' }, e)] : [])),
     // Block submit while the inspect is in flight so the user can't race
     // a customScripts-less create against a successful inspect landing a
     // tick later. After inspect finishes (success or fail) the button
     // unlocks. Private repos never inspect, so the button stays enabled.
+    reactive(submitLabel, (label) =>
+      button(
+        {
+          type: 'submit',
+          disabled: submitDisabled.value,
+          className: 'btn btn--primary',
+        },
+        label
+      )
+    )
+  );
+}
+
+/**
+ * Props for renderGitLabImportForm. Mirrors ImportFormProps exactly except
+ * for the inspecting-flag field name (`gitlabInspecting` vs `gitVerifying`)
+ * — kept self-documenting so future readers don't have to context-switch
+ * between the two tabs.
+ */
+interface GitLabImportFormProps {
+  name: ReturnType<typeof createState<string>>;
+  engine: ReturnType<typeof createState<Engine>>;
+  repo: ReturnType<typeof createState<string>>;
+  branch: ReturnType<typeof createState<string>>;
+  error: ReturnType<typeof createState<string>>;
+  loading: ReturnType<typeof createState<boolean>>;
+  /** True while the auto-inspect is shallow-cloning the picked GitLab project. */
+  gitlabInspecting: ReturnType<typeof createState<boolean>>;
+  /** True when the picked project is private (no inspect possible). */
+  repoPrivate: ReturnType<typeof createState<boolean>>;
+  /** Computed submit-button label that updates on loading OR gitlabInspecting. */
+  submitLabel: ReturnType<typeof createState<string>>;
+  /** Computed submit-button disabled flag (true while loading OR inspecting). */
+  submitDisabled: ReturnType<typeof createState<boolean>>;
+  draftScripts: ReturnType<typeof createState<ScriptDraftRow[]>>;
+  pickedStart: ReturnType<typeof createState<string>>;
+  pickedBuild: ReturnType<typeof createState<string>>;
+  pickedInstall: ReturnType<typeof createState<string>>;
+  onEngineChanged: (next: Engine) => void;
+  onSubmit: (e: Event) => void;
+  onAddScriptRow: () => void;
+  onRemoveScriptRow: (index: number) => void;
+  onPickStart: (name: string) => void;
+  onPickBuild: (name: string) => void;
+  onPickInstall: (name: string) => void;
+}
+
+/**
+ * Import-from-GitLab form. Mechanical duplicate of renderImportForm with
+ * GitLab-specific labels + uses `gitlabInspecting` instead of `gitVerifying`.
+ * Same three-state inspection reveal (private / inspecting / editor) and
+ * the same race-guard on the submit button.
+ *
+ * Kept as a separate function (rather than parameterizing renderImportForm
+ * with a `provider` prop) because the inline string differences are small
+ * but numerous, and inlining them via conditionals would hurt readability.
+ * A future polish slice could collapse the two into a shared renderer.
+ */
+function renderGitLabImportForm(props: GitLabImportFormProps) {
+  const {
+    name,
+    engine,
+    repo,
+    branch,
+    error,
+    loading,
+    gitlabInspecting,
+    repoPrivate,
+    submitLabel,
+    submitDisabled,
+    draftScripts,
+    pickedStart,
+    pickedBuild,
+    pickedInstall,
+    onEngineChanged,
+    onSubmit,
+    onAddScriptRow,
+    onRemoveScriptRow,
+    onPickStart,
+    onPickBuild,
+    onPickInstall,
+  } = props;
+  void loading;
+  return form(
+    { className: 'form form--gitlab-import', onsubmit: onSubmit },
+    div(
+      { className: 'form__field' },
+      label({ for: 'gitlab-name' }, 'Project name'),
+      input({ id: 'gitlab-name', type: 'text', placeholder: 'my-app', ...bindValue(name) }),
+      p(
+        { className: 'muted form__hint' },
+        'Defaulted from the project name — feel free to rename.'
+      )
+    ),
+    renderEngineField({ engine, onEngineChanged, idSuffix: 'gitlab-import' }),
+    div(
+      { className: 'form__field' },
+      label({ for: 'gitlab-repo' }, 'GitLab project (group/name)'),
+      input({
+        id: 'gitlab-repo',
+        type: 'text',
+        placeholder: 'gitlab-org/gitlab-runner',
+        ...bindValue(repo),
+        readOnly: true,
+      }),
+      span(
+        { className: 'muted form__hint' },
+        'Locked — picked from GitLab. Switch tabs to enter a different repo.'
+      )
+    ),
+    div(
+      { className: 'form__field' },
+      label({ for: 'gitlab-branch' }, 'Branch'),
+      input({ id: 'gitlab-branch', type: 'text', placeholder: 'main', ...bindValue(branch) })
+    ),
+    // ─── Inspection status: spinner hint, private hint, or editor ──────
+    // Same three-state machine as renderImportForm, gated on
+    // gitlabInspecting + repoPrivate + draftScripts via a single flat
+    // reactive on a computed. See renderImportForm for the rationale
+    // (nested reactive() drops inner subscriptions on outer transitions).
+    reactive(
+      computed(
+        [gitlabInspecting, repoPrivate, draftScripts],
+        (v, p, rows) => ({ verifying: v, isPrivate: p, rows })
+      ),
+      (s) => {
+        if (s.isPrivate) {
+          return div(
+            p(
+              { className: 'muted form__hint' },
+              'Private project — we can’t read its package.json from the server without credentials. You can still create the project; configure install/build/start scripts afterward from Settings → Scripts.'
+            )
+          );
+        }
+        if (s.verifying) {
+          return div(
+            p(
+              { className: 'muted form__hint' },
+              'Inspecting package.json…'
+            )
+          );
+        }
+        return renderScriptsEditor({
+          rows: s.rows,
+          pickedStart,
+          pickedBuild,
+          pickedInstall,
+          onAddScriptRow,
+          onRemoveScriptRow,
+          onPickStart,
+          onPickBuild,
+          onPickInstall,
+        });
+      }
+    ),
+    reactive(error, (e) => div(e ? [p({ className: 'form__error' }, e)] : [])),
+    reactive(submitLabel, (label) =>
+      button(
+        {
+          type: 'submit',
+          disabled: submitDisabled.value,
+          className: 'btn btn--primary',
+        },
+        label
+      )
+    )
+  );
+}
+
+/**
+ * Props for renderBitbucketImportForm. Mirrors GitLabImportFormProps
+ * exactly except for the inspecting-flag field name (`bitbucketInspecting`).
+ */
+interface BitbucketImportFormProps {
+  name: ReturnType<typeof createState<string>>;
+  engine: ReturnType<typeof createState<Engine>>;
+  repo: ReturnType<typeof createState<string>>;
+  branch: ReturnType<typeof createState<string>>;
+  error: ReturnType<typeof createState<string>>;
+  loading: ReturnType<typeof createState<boolean>>;
+  /** True while the auto-inspect is shallow-cloning the picked Bitbucket repo. */
+  bitbucketInspecting: ReturnType<typeof createState<boolean>>;
+  /** True when the picked repository is private (no inspect possible). */
+  repoPrivate: ReturnType<typeof createState<boolean>>;
+  /** Computed submit-button label that updates on loading OR bitbucketInspecting. */
+  submitLabel: ReturnType<typeof createState<string>>;
+  /** Computed submit-button disabled flag (true while loading OR inspecting). */
+  submitDisabled: ReturnType<typeof createState<boolean>>;
+  draftScripts: ReturnType<typeof createState<ScriptDraftRow[]>>;
+  pickedStart: ReturnType<typeof createState<string>>;
+  pickedBuild: ReturnType<typeof createState<string>>;
+  pickedInstall: ReturnType<typeof createState<string>>;
+  onEngineChanged: (next: Engine) => void;
+  onSubmit: (e: Event) => void;
+  onAddScriptRow: () => void;
+  onRemoveScriptRow: (index: number) => void;
+  onPickStart: (name: string) => void;
+  onPickBuild: (name: string) => void;
+  onPickInstall: (name: string) => void;
+}
+
+/**
+ * Import-from-Bitbucket form. Mechanical duplicate of renderGitLabImportForm
+ * with Bitbucket-specific labels + uses `bitbucketInspecting` instead of
+ * `gitlabInspecting`. Same three-state inspection reveal (private /
+ * inspecting / editor) and the same race-guard on the submit button.
+ *
+ * Kept as a separate function (rather than parameterizing renderImportForm)
+ * for the same reasons as renderGitLabImportForm — see the comment there.
+ */
+function renderBitbucketImportForm(props: BitbucketImportFormProps) {
+  const {
+    name,
+    engine,
+    repo,
+    branch,
+    error,
+    loading,
+    bitbucketInspecting,
+    repoPrivate,
+    submitLabel,
+    submitDisabled,
+    draftScripts,
+    pickedStart,
+    pickedBuild,
+    pickedInstall,
+    onEngineChanged,
+    onSubmit,
+    onAddScriptRow,
+    onRemoveScriptRow,
+    onPickStart,
+    onPickBuild,
+    onPickInstall,
+  } = props;
+  void loading;
+  return form(
+    { className: 'form form--bitbucket-import', onsubmit: onSubmit },
+    div(
+      { className: 'form__field' },
+      label({ for: 'bitbucket-name' }, 'Project name'),
+      input({
+        id: 'bitbucket-name',
+        type: 'text',
+        placeholder: 'my-app',
+        ...bindValue(name),
+      }),
+      p(
+        { className: 'muted form__hint' },
+        'Defaulted from the repository name — feel free to rename.'
+      )
+    ),
+    renderEngineField({ engine, onEngineChanged, idSuffix: 'bitbucket-import' }),
+    div(
+      { className: 'form__field' },
+      label({ for: 'bitbucket-repo' }, 'Bitbucket repository (workspace/slug)'),
+      input({
+        id: 'bitbucket-repo',
+        type: 'text',
+        placeholder: 'workspace/repo-slug',
+        ...bindValue(repo),
+        readOnly: true,
+      }),
+      span(
+        { className: 'muted form__hint' },
+        'Locked — picked from Bitbucket. Switch tabs to enter a different repo.'
+      )
+    ),
+    div(
+      { className: 'form__field' },
+      label({ for: 'bitbucket-branch' }, 'Branch'),
+      input({
+        id: 'bitbucket-branch',
+        type: 'text',
+        placeholder: 'main',
+        ...bindValue(branch),
+      })
+    ),
+    // ─── Inspection status: spinner hint, private hint, or editor ──────
+    // Same three-state machine as renderImportForm/renderGitLabImportForm,
+    // gated on bitbucketInspecting + repoPrivate + draftScripts via a single
+    // flat reactive on a computed.
+    reactive(
+      computed(
+        [bitbucketInspecting, repoPrivate, draftScripts],
+        (v, p, rows) => ({ verifying: v, isPrivate: p, rows })
+      ),
+      (s) => {
+        if (s.isPrivate) {
+          return div(
+            p(
+              { className: 'muted form__hint' },
+              'Private repository — we can’t read its package.json from the server without credentials. You can still create the project; configure install/build/start scripts afterward from Settings → Scripts.'
+            )
+          );
+        }
+        if (s.verifying) {
+          return div(
+            p(
+              { className: 'muted form__hint' },
+              'Inspecting package.json…'
+            )
+          );
+        }
+        return renderScriptsEditor({
+          rows: s.rows,
+          pickedStart,
+          pickedBuild,
+          pickedInstall,
+          onAddScriptRow,
+          onRemoveScriptRow,
+          onPickStart,
+          onPickBuild,
+          onPickInstall,
+        });
+      }
+    ),
+    reactive(error, (e) => div(e ? [p({ className: 'form__error' }, e)] : [])),
     reactive(submitLabel, (label) =>
       button(
         {
@@ -1328,8 +2065,6 @@ interface ManualFormProps {
   onSubmit: (e: Event) => void;
   onAddScriptRow: () => void;
   onRemoveScriptRow: (index: number) => void;
-  onUpdateScriptName: (index: number, name: string) => void;
-  onUpdateScriptValue: (index: number, value: string) => void;
   onPickStart: (name: string) => void;
   onPickBuild: (name: string) => void;
   onPickInstall: (name: string) => void;
@@ -1340,16 +2075,23 @@ interface ManualFormProps {
  * (post file-pick reveal) and Git clone (post-Verify reveal). The editor
  * is purely presentational wrt state — it reads draft + picker state and
  * emits user-intent via the on* handlers. Caller owns all state.
+ *
+ * NOTE: `rows` is passed as a parameter (not read from draftScripts.value
+ * inside an internal reactive) because nesting `reactive(draftScripts, ...)`
+ * inside the parent form's gating reactive was flaky — elit's inner
+ * subscription dropped on outer transitions (e.g. gitVerifying flipping
+ * during inspection), so Add script clicks updated draftScripts but the
+ * editor never re-rendered. Each caller wraps the editor in a single
+ * reactive that combines its gating state with draftScripts via computed()
+ * — flat reactive, no nesting, reliable subscription.
  */
 interface ScriptsEditorProps {
-  draftScripts: ReturnType<typeof createState<ScriptDraftRow[]>>;
+  rows: ScriptDraftRow[];
   pickedStart: ReturnType<typeof createState<string>>;
   pickedBuild: ReturnType<typeof createState<string>>;
   pickedInstall: ReturnType<typeof createState<string>>;
   onAddScriptRow: () => void;
   onRemoveScriptRow: (index: number) => void;
-  onUpdateScriptName: (index: number, name: string) => void;
-  onUpdateScriptValue: (index: number, value: string) => void;
   onPickStart: (name: string) => void;
   onPickBuild: (name: string) => void;
   onPickInstall: (name: string) => void;
@@ -1371,19 +2113,16 @@ interface ScriptsEditorProps {
  */
 function renderScriptsEditor(props: ScriptsEditorProps) {
   const {
-    draftScripts,
+    rows,
     pickedStart,
     pickedBuild,
     pickedInstall,
     onAddScriptRow,
     onRemoveScriptRow,
-    onUpdateScriptName,
-    onUpdateScriptValue,
     onPickStart,
     onPickBuild,
     onPickInstall,
   } = props;
-  return reactive(draftScripts, (rows) => {
     // Empty draft but non-empty detectedScripts means the user removed
     // everything — that's a state we let them see so they can fix it before
     // submit. Empty draft AND empty detection means zip had no scripts;
@@ -1433,8 +2172,8 @@ function renderScriptsEditor(props: ScriptsEditorProps) {
                   input({
                     type: 'radio',
                     name: 'preview-install',
-                    checked: pickedInstall.value === row.name,
-                    onchange: () => onPickInstall(row.name),
+                    checked: pickedInstall.value === row.name.value,
+                    onchange: () => onPickInstall(row.name.value),
                     title: 'Run this script after the default install step',
                   })
                 ),
@@ -1443,8 +2182,8 @@ function renderScriptsEditor(props: ScriptsEditorProps) {
                   input({
                     type: 'radio',
                     name: 'preview-build',
-                    checked: pickedBuild.value === row.name,
-                    onchange: () => onPickBuild(row.name),
+                    checked: pickedBuild.value === row.name.value,
+                    onchange: () => onPickBuild(row.name.value),
                     title: 'Run this script during the build step',
                   })
                 ),
@@ -1453,26 +2192,35 @@ function renderScriptsEditor(props: ScriptsEditorProps) {
                   input({
                     type: 'radio',
                     name: 'preview-start',
-                    checked: pickedStart.value === row.name,
-                    onchange: () => onPickStart(row.name),
+                    checked: pickedStart.value === row.name.value,
+                    onchange: () => onPickStart(row.name.value),
                     title: 'Run this script at startup',
                   })
                 ),
                 input({
                   className: 'envvar__input envvar__key scripts-preview__name-input',
                   type: 'text',
-                  value: row.name,
+                  value: row.name.value,
                   placeholder: 'script-name',
-                  oninput: (e: Event) =>
-                    onUpdateScriptName(i, (e.target as HTMLInputElement).value),
+                  // Per-row State<> cell — typing updates row.name.value
+                  // WITHOUT re-rendering the editor, so the input keeps
+                  // focus. We also sync picker selections on rename: if the
+                  // row was the current install/build/start pick, the
+                  // picker follows the new name so the radio stays checked.
+                  oninput: (e: Event) => {
+                    const next = (e.target as HTMLInputElement).value;
+                    const old = row.name.value;
+                    row.name.value = next;
+                    if (pickedInstall.value === old) pickedInstall.value = next;
+                    if (pickedBuild.value === old) pickedBuild.value = next;
+                    if (pickedStart.value === old) pickedStart.value = next;
+                  },
                 }),
                 input({
                   className: 'envvar__input envvar__value',
                   type: 'text',
-                  value: row.value,
+                  ...bindValue(row.value),
                   placeholder: 'command (e.g. node server.js)',
-                  oninput: (e: Event) =>
-                    onUpdateScriptValue(i, (e.target as HTMLInputElement).value),
                 }),
                 button(
                   {
@@ -1517,7 +2265,6 @@ function renderScriptsEditor(props: ScriptsEditorProps) {
             )
           )
     );
-  });
 }
 
 /**
@@ -1551,8 +2298,6 @@ function renderManualForm(props: ManualFormProps) {
     onSubmit,
     onAddScriptRow,
     onRemoveScriptRow,
-    onUpdateScriptName,
-    onUpdateScriptValue,
     onPickStart,
     onPickBuild,
     onPickInstall,
@@ -1618,19 +2363,19 @@ function renderManualForm(props: ManualFormProps) {
               // Inline scripts editor — shared with the Git clone tab. The
               // caller owns draftScripts + picker state; the editor just
               // renders rows + radios + Add/Remove/Skip controls.
-              renderScriptsEditor({
-                draftScripts,
-                pickedStart,
-                pickedBuild,
-                pickedInstall,
-                onAddScriptRow,
-                onRemoveScriptRow,
-                onUpdateScriptName,
-                onUpdateScriptValue,
-                onPickStart,
-                onPickBuild,
-                onPickInstall,
-              }),
+              reactive(draftScripts, (rows) =>
+                renderScriptsEditor({
+                  rows,
+                  pickedStart,
+                  pickedBuild,
+                  pickedInstall,
+                  onAddScriptRow,
+                  onRemoveScriptRow,
+                  onPickStart,
+                  onPickBuild,
+                  onPickInstall,
+                })
+              ),
               reactive(error, (e) => div(e ? [p({ className: 'form__error' }, e)] : [])),
               reactive(loading, (l) =>
                 button(
