@@ -62,13 +62,20 @@ kubectl -n "${NAMESPACE}" rollout status deploy/cloudflared --timeout=120s
 echo
 echo "Done. cloudflared is connected to Cloudflare's edge."
 echo
-echo "Next steps (in CF dashboard):"
-echo "  1. Open the tunnel → Public Hostname tab"
-echo "  2. Add a rule for your dashboard hostname:"
-echo "       dashboard.example.com → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
-echo "  3. Add a wildcard rule for app previews (MUST be last):"
-echo "       *.apps.example.com → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
-echo "  4. SSL/TLS → set mode to 'Flexible'"
+if [ -n "${CLOUDFLARE_TUNNEL_CONFIGURED_VIA_API:-}" ]; then
+  # Called from setup-cloudflared-api.sh — it already created the Public
+  # Hostname rules + DNS CNAMEs. No dashboard action needed.
+  echo "Tunnel rules + DNS were already provisioned by setup-cloudflared-api.sh."
+else
+  echo "Next steps (in CF dashboard — only if you ran this script directly;"
+  echo "setup-cloudflared-api.sh does these for you):"
+  echo "  1. Open the tunnel → Public Hostname tab"
+  echo "  2. Add a rule for your dashboard hostname:"
+  echo "       dashboard.example.com → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
+  echo "  3. Add a wildcard rule for app previews (MUST be last):"
+  echo "       *.apps.example.com → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
+  echo "  4. SSL/TLS → set mode to 'Flexible'"
+fi
 echo
 echo "Pod status:"
 kubectl -n "${NAMESPACE}" get pods -o wide

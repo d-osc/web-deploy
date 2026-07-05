@@ -125,8 +125,19 @@ fi
 if [ -z "${DASHBOARD_SUBDOMAIN+x}" ]; then
   OAUTH_BASE_ENV="${OAUTH_REDIRECT_BASE:-$(env_value OAUTH_REDIRECT_BASE)}"
   if [ -n "${OAUTH_BASE_ENV}" ]; then
-    # Strip scheme + path, keep only the host. Then take the first label.
-    DASHBOARD_SUBDOMAIN="$(echo "${OAUTH_BASE_ENV}" | sed -E 's|^https?://||; s|/.*$||; s|\..*||')"
+    # Parse URL via node — portable across GNU/BSD sed and avoids Windows
+    # Git Bash quirks with `sed -E`. Extracts the first DNS label of host.
+    DASHBOARD_SUBDOMAIN="$(node -e '
+      try {
+        const u = new URL(process.argv[1]);
+        const host = u.hostname;
+        const label = host.split(".")[0];
+        if (label) process.stdout.write(label);
+      } catch {}
+    ' "$OAUTH_BASE_ENV")"
+    if [ -z "$DASHBOARD_SUBDOMAIN" ]; then
+      DASHBOARD_SUBDOMAIN="dashboard"
+    fi
   else
     DASHBOARD_SUBDOMAIN="dashboard"
   fi
@@ -284,7 +295,7 @@ if [ -n "$TUNNEL_ID" ]; then
     echo "       and re-run this script — it will create a fresh one with a"
     echo "       secret it can re-derive tokens from. Or copy the connector"
     echo "       token from the dashboard and run:"
-    echo "         CLOUDFLARE_TUNNEL_TOKEN=<eyJ...> $0/../setup-cloudflared.sh"
+    echo "         CLOUDFLARE_TUNNEL_TOKEN=<eyJ...> $(dirname "$0")/setup-cloudflared.sh"
     exit 1
   fi
   TUNNEL_TOKEN="$(encode_tunnel_token "$CF_ACCOUNT_ID" "$TUNNEL_ID" "$TUNNEL_SECRET")"
@@ -353,6 +364,11 @@ echo "    2. ${APPS_WILDCARD}   → ${INGRESS_TARGET}"
 # dashboard, but the API doesn't — we have to create them explicitly. Each
 # record points at <tunnel-id>.cfargotunnel.com and is proxied (orange-cloud)
 # so CF terminates TLS at the edge.
+#
+# Drift handling: if a record exists but points at a different tunnel
+# (e.g. operator deleted + recreated the tunnel), PATCH it in place to point
+# at the current tunnel. Skip cleanly if a record exists for an *unrelated*
+# service (e.g. stripe email bounce CNAME) — operator must resolve manually.
 echo "==> Ensuring DNS CNAMEs"
 TUNNEL_CNAME="${TUNNEL_ID}.cfargotunnel.com"
 
@@ -360,10 +376,45 @@ for HOST in "${DASHBOARD_HOST}" "${APPS_WILDCARD}"; do
   # The wildcard `*` in the query string is fine — CF matches it literally
   # as the record's name field.
   EXISTING=$(cf_api GET "/zones/${ZONE_ID}/dns_records?name=${HOST}" || echo "")
-  EXISTING_ID=$(json_first_id "$EXISTING")
-  if [ -n "$EXISTING_ID" ]; then
-    echo "    ${HOST} → already exists (skipping)"
-    continue
+  EXISTING_RECORD_ID="$(node -e '
+    const body = process.argv[1];
+    try {
+      const j = JSON.parse(body);
+      const r = (j.result && j.result[0]) || null;
+      if (r) process.stdout.write(JSON.stringify({id: r.id, content: r.content, type: r.type, proxied: r.proxied}));
+    } catch {}
+  ' "$EXISTING")"
+  if [ -n "$EXISTING_RECORD_ID" ]; then
+    EXISTING_ID="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).id||"")' "$EXISTING_RECORD_ID")"
+    EXISTING_CONTENT="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).content||"")' "$EXISTING_RECORD_ID")"
+    if [ "$EXISTING_CONTENT" = "$TUNNEL_CNAME" ]; then
+      echo "    ${HOST} → already points at this tunnel (skipping)"
+      continue
+    fi
+    # Drift detected. If the existing record is also a cfargotunnel.com
+    # CNAME, it's a stale entry from a previous tunnel of ours — PATCH
+    # safe. If it's something else (stripe, github pages, etc.), bail and
+    # let the operator decide.
+    case "$EXISTING_CONTENT" in
+      *.cfargotunnel.com)
+        PATCH_BODY="$(printf '{"type":"CNAME","name":"%s","content":"%s","proxied":true}' "$HOST" "$TUNNEL_CNAME")"
+        PATCH_RESP=$(cf_api PATCH "/zones/${ZONE_ID}/dns_records/${EXISTING_ID}" "$PATCH_BODY" || echo "")
+        if ! echo "$PATCH_RESP" | grep -q '"success":true'; then
+          echo "ERROR: DNS record update failed for ${HOST}"
+          echo "       Raw response: ${PATCH_RESP:-<no body>}"
+          exit 1
+        fi
+        echo "    ${HOST} → updated (drift: was ${EXISTING_CONTENT})"
+        continue
+        ;;
+      *)
+        echo "ERROR: ${HOST} already has a DNS record for a different service:"
+        echo "         existing: ${EXISTING_CONTENT}"
+        echo "         wanted:   ${TUNNEL_CNAME}"
+        echo "       Delete the conflicting record in CF dashboard → DNS, then re-run."
+        exit 1
+        ;;
+    esac
   fi
   DNS_BODY=$(printf '{"type":"CNAME","name":"%s","content":"%s","proxied":true}' \
     "$HOST" "$TUNNEL_CNAME")
@@ -404,6 +455,9 @@ echo "    CLOUDFLARE_ZONE_NAME=${CF_ZONE_NAME}"
 # ─── 7. Hand off to setup-cloudflared.sh with the token ──────────────────
 echo "==> Installing cloudflared into the cluster"
 export CLOUDFLARE_TUNNEL_TOKEN="$TUNNEL_TOKEN"
+# Flag tells setup-cloudflared.sh to skip its "next steps in CF dashboard"
+# section — we've already done those steps via API. Harmless if unused.
+export CLOUDFLARE_TUNNEL_CONFIGURED_VIA_API=1
 SETUP_SCRIPT="$(dirname "$0")/setup-cloudflared.sh"
 if [ ! -x "$SETUP_SCRIPT" ]; then
   echo "ERROR: setup-cloudflared.sh not found or not executable at ${SETUP_SCRIPT}"
@@ -416,7 +470,8 @@ echo "═══ Cloudflare Tunnel fully configured ═════════�
 echo
 echo "Tunnel:    ${TUNNEL_NAME} (ID ${TUNNEL_ID})"
 echo "Dashboard: https://${DASHBOARD_HOST}"
-echo "Apps:      https://*.<slug>.${CF_ZONE_NAME}/"
+echo "Stable URLs: https://<slug>.${CF_ZONE_NAME}/  (one DNS record per project)"
+echo "Deploy URLs: https://<sha>-<slug>-<user>.${CF_ZONE_NAME}/  (wildcard rule)"
 echo
 echo "Re-run to pick up the new env vars:"
 echo "  ./infra/k8s/setup-control-plane.sh"
