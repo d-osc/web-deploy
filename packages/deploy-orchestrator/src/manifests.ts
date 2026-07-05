@@ -12,7 +12,6 @@ export interface AppManifestsInput {
   containerPort: number;
   host: string;
   envSecretName?: string;
-  customDomains?: string[];
 }
 
 const LABELS = (projectId: string, deploymentId: string) => ({
@@ -94,40 +93,12 @@ export function createAppServiceManifest(input: AppManifestsInput): V1Service {
   } as V1Service;
 }
 
+// NOTE: Ingress has no `tls:` block and no cert-manager annotation.
+// Cloudflare terminates TLS at its edge; traffic inside the cluster is HTTP.
+// See infra/k8s/cloudflared.yaml for the Public Hostname rule that maps the
+// public hostname → ingress-nginx's ClusterIP Service.
 export function createAppIngressManifest(input: AppManifestsInput): V1Ingress {
   const serviceName = `app-${input.deploymentId}`;
-  const rules = [
-    {
-      host: input.host,
-      http: {
-        paths: [
-          {
-            path: '/',
-            pathType: 'Prefix' as const,
-            backend: {
-              service: { name: serviceName, port: { number: 80 } },
-            },
-          },
-        ],
-      },
-    },
-  ];
-  for (const h of input.customDomains ?? []) {
-    rules.push({
-      host: h,
-      http: {
-        paths: [
-          {
-            path: '/',
-            pathType: 'Prefix' as const,
-            backend: {
-              service: { name: serviceName, port: { number: 80 } },
-            },
-          },
-        ],
-      },
-    });
-  }
   return {
     apiVersion: 'networking.k8s.io/v1',
     kind: 'Ingress',
@@ -138,7 +109,22 @@ export function createAppIngressManifest(input: AppManifestsInput): V1Ingress {
     },
     spec: {
       ingressClassName: 'nginx',
-      rules,
+      rules: [
+        {
+          host: input.host,
+          http: {
+            paths: [
+              {
+                path: '/',
+                pathType: 'Prefix' as const,
+                backend: {
+                  service: { name: serviceName, port: { number: 80 } },
+                },
+              },
+            ],
+          },
+        },
+      ],
     },
   } as V1Ingress;
 }

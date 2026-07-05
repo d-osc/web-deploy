@@ -11,7 +11,6 @@ export type SectionKey =
   | 'members'
   | 'env-vars'
   | 'scripts'
-  | 'domains'
   | 'webhook'
   | 'preview-deploys'
   | 'notifications'
@@ -28,7 +27,6 @@ const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'members', label: 'Members' },
   { key: 'env-vars', label: 'Environment Variables' },
   { key: 'scripts', label: 'Scripts' },
-  { key: 'domains', label: 'Custom Domains' },
   { key: 'webhook', label: 'Webhook' },
   { key: 'preview-deploys', label: 'Preview Deploys' },
   { key: 'notifications', label: 'Notifications' },

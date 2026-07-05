@@ -31,9 +31,10 @@ export default defineConfig({
       outFile: 'main.js',
       format: 'esm',
       sourcemap: true,
-      copy: [
-        { from: './apps/dashboard/public', to: './' },
-      ],
+      // elit's `copy` doesn't handle directories (uses copyFileSync which
+      // EPERMs on a dir). Put static assets at apps/dashboard/src/ and import
+      // them, or wire up a separate copy step in scripts/ if we end up with
+      // many. Skipping for now — public/ is empty.
     },
   ],
   preview: {

@@ -79,6 +79,22 @@ export type OAuthProvider = 'github' | 'google';
 export interface Project {
   id: string;
   name: string;
+  /**
+   * DNS-safe subdomain label derived from `name` (e.g. "My Cool App!" →
+   * "my-cool-app"). Used as the host segment of the project's stable URL:
+   *   `https://<slug>.<APPS_BASE_DOMAIN>/`
+   *
+   * Immutable after creation — renaming a project keeps the original slug so
+   * stable URLs don't break. Backfilled for legacy projects (created before
+   * this field shipped) on first server boot; uniqueness is enforced across
+   * all projects. If the slugified name collides, a `-2`, `-3`, … suffix is
+   * appended; final fallback is a random 5-char suffix.
+   *
+   * Lowercase ASCII letters/digits/hyphens only, max 63 chars (DNS label
+   * limit). Never empty — falls back to "project" when name has no usable
+   * characters.
+   */
+  slug: string;
   framework: string;
   gitSource: GitSource;
   /**
@@ -160,9 +176,10 @@ export interface Project {
   createdAt: string;
   /**
    * Stable per-project URL that always routes to the most recent ready
-   * main-branch deployment — `<projectId>.<APPS_BASE_DOMAIN>` (e.g.,
-   * `34353d4c.127.0.0.1.sslip.io`). Computed from the project id + the
-   * control plane's `APPS_BASE_DOMAIN` env var, so it's stable across redeploys.
+   * main-branch deployment — `https://<slug>.<APPS_BASE_DOMAIN>/` (e.g.,
+   * `https://my-cool-app.apps.example.com/`). Computed from the project slug
+   * + the control plane's `APPS_BASE_DOMAIN` env var, so it's stable across
+   * redeploys and survives project renames (slug is immutable).
    *
    * Returns 503 until the first successful deploy (the stable Service exists
    * but its selector is empty). Set by the control plane when serializing the
@@ -215,6 +232,17 @@ export interface Deployment {
   prUrl?: string;
   /** Custom hostname used (e.g., pr-123.base). Stored so cleanup can find it. */
   previewHost?: string;
+  /**
+   * Username of the user who triggered this deploy. Used as the third
+   * segment of the per-deployment URL (`<sha>-<slug>-<username>.<base>`).
+   *
+   * Set explicitly for deploys triggered via the API, CLI, or zip upload
+   * (these routes have an authenticated user context). For webhook-triggered
+   * git deploys, falls back to `source.commitAuthor` at URL-build time.
+   * Absent for legacy deploys created before this field shipped — URL
+   * builder falls back to `'deploy'` so the host segment is always non-empty.
+   */
+  triggeredBy?: string;
   imageTag?: string;
   jobName?: string;
   k8sDeployment?: string;
@@ -311,31 +339,6 @@ export interface PullRequestEvent {
   sourceBranch?: string;
 }
 
-export type DomainType = 'subdomain' | 'custom';
-export type DomainStatus = 'pending' | 'verified' | 'failed';
-export type SslStatus = 'pending' | 'ready' | 'failed';
-
-export interface Domain {
-  id: string;
-  projectId: string;
-  hostname: string;
-  type: DomainType;
-  status: DomainStatus;
-  sslStatus: SslStatus;
-  verificationToken: string;
-  errorMessage?: string;
-  createdAt: string;
-  verifiedAt?: string;
-}
-
-export interface DomainListResponse {
-  domains: Domain[];
-}
-
-export interface CreateDomainRequest {
-  hostname: string;
-}
-
 export type EnvVarScope = 'runtime' | 'build';
 
 export interface EnvVar {
@@ -426,13 +429,12 @@ export interface HealthResponse {
 }
 
 /**
- * Public operational config surfaced to the dashboard. Includes the TLS issuer
- * (for the Custom Domains hint), the enabled OAuth providers (so the login
- * page knows which sign-in buttons to render), and the dashboard URL (so the
- * OAuth callback can redirect to the right place in dev/prod).
+ * Public operational config surfaced to the dashboard. Includes the enabled
+ * OAuth providers (so the login page knows which sign-in buttons to render)
+ * and the dashboard URL (so the OAuth callback can redirect to the right
+ * place in dev/prod).
  */
 export interface PublicConfigResponse {
-  tlsIssuer: string;
   oauthProviders: OAuthProvider[];
   dashboardUrl: string;
 }
@@ -742,10 +744,6 @@ export type AuditAction =
   // PATs
   | 'pat.create'
   | 'pat.revoke'
-  // domains
-  | 'domain.add'
-  | 'domain.verify'
-  | 'domain.remove'
   // env vars
   | 'env_var.set'
   // webhooks

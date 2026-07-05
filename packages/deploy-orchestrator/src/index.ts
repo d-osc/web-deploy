@@ -21,7 +21,20 @@ import {
 } from './manifests.ts';
 
 const APPS_NAMESPACE = process.env.APPS_NAMESPACE ?? 'web-deploy-apps';
-const APPS_BASE_DOMAIN = process.env.APPS_BASE_DOMAIN ?? '127.0.0.1.sslip.io';
+const APPS_BASE_DOMAIN = process.env.APPS_BASE_DOMAIN;
+if (!APPS_BASE_DOMAIN) {
+  throw new Error(
+    'APPS_BASE_DOMAIN env var is required (e.g. apps.yourdomain.com)'
+  );
+}
+
+// Live URLs are HTTPS at the apex (no port suffix). Cloudflare terminates TLS
+// at its edge; the public DNS for *.${APPS_BASE_DOMAIN} resolves to CF Edge
+// which serves 443. Inside the cluster the Ingress is HTTP only — see
+// manifests.ts.
+function buildAppUrl(host: string): string {
+  return `https://${host}/`;
+}
 
 /**
  * Per-framework container port. Only legacy static-output frameworks (static,
@@ -47,9 +60,16 @@ export interface StartDeployInput {
   framework: string;
   imageTag: string;
   envVars?: Record<string, string>;
-  customDomains?: string[];
-  /** Override the default `<deploymentId>.<base>` host (e.g., for pr-<num> previews). */
-  hostname?: string;
+  /**
+   * Full host segment for the per-deployment URL (the part before
+   * `.${APPS_BASE_DOMAIN}`). Required — callers (control-plane's build
+   * pipeline) compute it from sha + slug + username so the deploy URL looks
+   * like `<short-sha>-<slug>-<username>.<base>` instead of a bare UUID.
+   *
+   * The project-stable URL (`<slug>.<base>`) is handled separately by
+   * applyProjectStableRouting — that one doesn't need to be passed here.
+   */
+  host: string;
 }
 
 export interface StartDeployResult {
@@ -66,9 +86,8 @@ function frameworkPort(framework: string): number {
   return port ?? DEFAULT_CONTAINER_PORT;
 }
 
-function buildHost(deploymentId: string, hostname?: string): string {
-  if (hostname) return `${hostname}.${APPS_BASE_DOMAIN}`;
-  return `${deploymentId}.${APPS_BASE_DOMAIN}`;
+function buildHost(hostSegment: string): string {
+  return `${hostSegment}.${APPS_BASE_DOMAIN}`;
 }
 
 function buildEnvSecret(deploymentId: string, envVars: Record<string, string>): V1Secret {
@@ -86,7 +105,7 @@ function buildEnvSecret(deploymentId: string, envVars: Record<string, string>): 
 
 export async function startDeploy(input: StartDeployInput): Promise<StartDeployResult> {
   const containerPort = frameworkPort(input.framework);
-  const host = buildHost(input.deploymentId, input.hostname);
+  const host = buildHost(input.host);
   const envVars = input.envVars ?? {};
   const hasEnv = Object.keys(envVars).length > 0;
   const envSecretName = hasEnv ? `env-app-${input.deploymentId}` : undefined;
@@ -98,7 +117,6 @@ export async function startDeploy(input: StartDeployInput): Promise<StartDeployR
     containerPort,
     host,
     envSecretName,
-    customDomains: input.customDomains ?? [],
   };
 
   // Drop any previous objects so re-deploys don't 409 on Ingress name collision.
@@ -140,7 +158,7 @@ export async function startDeploy(input: StartDeployInput): Promise<StartDeployR
     namespace: APPS_NAMESPACE,
     k8sDeployment: deployment.metadata!.name!,
     host,
-    url: `http://${host}:8080/`,
+    url: buildAppUrl(host),
   };
 }
 
@@ -157,13 +175,20 @@ export async function teardownDeploy(deploymentId: string): Promise<void> {
 // ─── Project-stable routing ────────────────────────────────────────────────
 //
 // See manifests.ts for the design. Public surface: `projectStableUrl` lets
-// callers compute the stable URL from the projectId without touching k8s
+// callers compute the stable URL from the project slug without touching k8s
 // (used to surface on the dashboard even before the first deploy succeeds),
 // and `applyProjectStableRouting` is the side-effectful "point the stable
 // Service at deployment X" call, invoked once per successful main-branch deploy.
+//
+// The stable URL host is derived from the project SLUG (DNS-safe name), not
+// the projectId — `https://<slug>.<APPS_BASE_DOMAIN>/`. k8s resource names
+// (Service/Ingress `app-<projectId>-stable`) keep using the projectId because
+// (a) slugs can collide on rename, (b) projectId is guaranteed-unique already,
+// and (c) we don't want a rename to require renaming k8s resources. The Ingress
+// `host` field is the only place the slug shows up at the k8s layer.
 
-export function projectStableUrl(projectId: string): string {
-  return `http://${projectId}.${APPS_BASE_DOMAIN}:8080/`;
+export function projectStableUrl(slug: string): string {
+  return buildAppUrl(`${slug}.${APPS_BASE_DOMAIN}`);
 }
 
 /**
@@ -175,14 +200,20 @@ export function projectStableUrl(projectId: string): string {
  * We look up the deployment's container port via the framework map (same logic
  * as startDeploy) so the stable Service's targetPort matches what the
  * deployment's pod actually listens on.
+ *
+ * @param projectId  Used for k8s resource names (`app-<projectId>-stable`).
+ * @param slug       Used for the Ingress host (`<slug>.<APPS_BASE_DOMAIN>`).
+ *                   Immutable per-project — the host is set on first deploy
+ *                   and never re-derived, so renames don't break URLs.
  */
 export async function applyProjectStableRouting(
   projectId: string,
+  slug: string,
   deploymentId: string,
   framework: string
 ): Promise<{ url: string }> {
   const containerPort = frameworkPort(framework);
-  const host = `${projectId}.${APPS_BASE_DOMAIN}`;
+  const host = `${slug}.${APPS_BASE_DOMAIN}`;
   const stableServiceName = `app-${projectId}-stable`;
   const stableIngressName = `app-${projectId}-stable`;
 
@@ -257,7 +288,7 @@ export async function applyProjectStableRouting(
     }
   }
 
-  return { url: `http://${host}:8080/` };
+  return { url: buildAppUrl(host) };
 }
 
 /**

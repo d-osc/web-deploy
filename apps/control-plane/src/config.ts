@@ -75,6 +75,20 @@ function readEnv(name: string, fallback: string): string {
   return v && v.length > 0 ? v : fallback;
 }
 
+/**
+ * Required env var — fails fast at boot if unset. Use for values that have no
+ * safe default (e.g. URLs that must point at the operator's real domain).
+ */
+function requireEnv(name: string): string {
+  const v = process.env[name];
+  if (!v || v.length === 0) {
+    throw new Error(
+      `${name} env var is required. Set it in .env (see .env.example).`
+    );
+  }
+  return v;
+}
+
 function readOAuthProvider(prefix: string): OAuthProviderConfig | null {
   const clientId = process.env[`${prefix}_CLIENT_ID`];
   const clientSecret = process.env[`${prefix}_CLIENT_SECRET`];
@@ -100,7 +114,7 @@ export const config: AppConfig = {
     google: readOAuthProvider('OAUTH_GOOGLE'),
     gitlab: readOAuthProvider('OAUTH_GITLAB'),
     bitbucket: readOAuthProvider('OAUTH_BITBUCKET'),
-    redirectBase: readEnv('OAUTH_REDIRECT_BASE', 'http://localhost:4000'),
+    redirectBase: requireEnv('OAUTH_REDIRECT_BASE'),
   },
   dashboardUrl: readEnv('WEB_DEPLOY_DASHBOARD_URL', 'http://localhost:4000'),
   internalUrl: readEnv('WEB_DEPLOY_INTERNAL_URL', 'http://host.docker.internal:4000'),

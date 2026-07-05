@@ -29,16 +29,6 @@ import {
   streamPodLogs,
   type StreamPodLogsOptions,
 } from './logs.ts';
-import {
-  createCertificate,
-  getCertificate,
-  getCertificateStatus,
-  deleteCertificate,
-  patchIngressHosts,
-  type CreateCertificateInput,
-  type CertificateStatusSnapshot,
-  type IngressTlsHost,
-} from './certificates.ts';
 import type { V1Secret } from '@kubernetes/client-node';
 
 export {
@@ -68,12 +58,4 @@ export {
   findAppPodName,
   streamPodLogs,
   type StreamPodLogsOptions,
-  createCertificate,
-  getCertificate,
-  getCertificateStatus,
-  deleteCertificate,
-  patchIngressHosts,
-  type CreateCertificateInput,
-  type CertificateStatusSnapshot,
-  type IngressTlsHost,
 };

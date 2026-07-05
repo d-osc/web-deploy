@@ -48,7 +48,9 @@ export async function createGitDeployment(
   sha: string,
   source: Deployment['source']['type'] = 'git',
   /** Optional commit metadata captured from the webhook push payload. */
-  meta?: { commitMessage?: string; commitAuthor?: string }
+  meta?: { commitMessage?: string; commitAuthor?: string },
+  /** Username of the triggering user (manual/CLI deploys). Absent for webhook deploys. */
+  triggeredBy?: string
 ): Promise<Deployment> {
   const deployment: Deployment = {
     id: crypto.randomUUID(),
@@ -62,6 +64,10 @@ export async function createGitDeployment(
       ...(meta?.commitAuthor ? { commitAuthor: meta.commitAuthor } : {}),
     },
     status: 'queued',
+    // Persist the triggering username on the deployment record so the URL
+    // builder can recover it during boot-resume and the audit log shows who
+    // kicked off the deploy.
+    ...(triggeredBy ? { triggeredBy } : {}),
     createdAt: new Date().toISOString(),
   };
   await saveDeployment(deployment);
@@ -82,6 +88,9 @@ export async function createGitDeployment(
   triggerBuild({
     deploymentId: deployment.id,
     projectId: project.id,
+    slug: project.slug,
+    sha,
+    triggeredBy,
     framework: project.framework,
     engine: project.engine,
     sourceKind: project.sourceKind ?? 'git',
@@ -116,7 +125,11 @@ export async function createGitDeployment(
  * `source.sha` carries a synthetic marker ('zip-<uploadedAt>') so the audit
  * log + deployment list can distinguish zip deploys from git ones at a glance.
  */
-export async function createZipDeployment(project: Project): Promise<Deployment> {
+export async function createZipDeployment(
+  project: Project,
+  /** Username of the uploading user. Persisted on the deployment record. */
+  triggeredBy?: string
+): Promise<Deployment> {
   const uploadedAt = project.zipUploadedAt ?? new Date().toISOString();
   const deployment: Deployment = {
     id: crypto.randomUUID(),
@@ -128,6 +141,7 @@ export async function createZipDeployment(project: Project): Promise<Deployment>
       sha: `zip-${uploadedAt}`,
     },
     status: 'queued',
+    ...(triggeredBy ? { triggeredBy } : {}),
     createdAt: new Date().toISOString(),
   };
   await saveDeployment(deployment);
@@ -148,6 +162,9 @@ export async function createZipDeployment(project: Project): Promise<Deployment>
   triggerBuild({
     deploymentId: deployment.id,
     projectId: project.id,
+    slug: project.slug,
+    sha: `zip-${uploadedAt}`,
+    triggeredBy,
     framework: project.framework,
     engine: project.engine,
     sourceKind: 'zip',
@@ -177,9 +194,9 @@ export async function createZipDeployment(project: Project): Promise<Deployment>
 }
 
 /**
- * Create a PR preview deployment. The deployment is pinned to the PR head sha,
- * uses the `pr-<num>` preview hostname, and emits commit-status reports
- * through the lifecycle.
+ * Create a PR preview deployment. The deployment is pinned to the PR head sha
+ * and emits commit-status reports through the lifecycle. The preview URL
+ * follows the standard per-deploy format (`<sha>-<slug>-<user>.<base>`).
  */
 export async function createPreviewDeployment(
   project: Project,
@@ -199,13 +216,15 @@ export async function createPreviewDeployment(
     prNumber: event.prNumber,
     prTitle: event.title,
     prUrl: event.url,
+    // Kept for back-compat with cancelInflightForProject's PR matching and
+    // the dashboard's "PR #N" badge. Not used as the URL host anymore.
     previewHost: `pr-${event.prNumber}`,
     createdAt: new Date().toISOString(),
   };
   await saveDeployment(deployment);
 
-  // Cancel any other inflight preview deploys for the SAME PR — they share the
-  // pr-<num>.<host> ingress and would race. Other PRs' previews are isolated.
+  // Cancel any other inflight preview deploys for the SAME PR — they'd race
+  // for the project+sha-scoped ingress. Other PRs' previews are isolated.
   const cancelled = await cancelInflightForProject(project.id, 'preview', {
     excludeId: deployment.id,
     prNumber: event.prNumber,
@@ -220,6 +239,11 @@ export async function createPreviewDeployment(
   triggerPreviewBuild({
     deploymentId: deployment.id,
     projectId: project.id,
+    slug: project.slug,
+    sha: event.sha,
+    // PR webhook doesn't carry the system username; triggerDeploy falls
+    // back to commitAuthor (resolved from the deployment record's source
+    // once the git checkout happens) or 'deploy'.
     framework: project.framework,
     engine: project.engine,
     gitSource: project.gitSource,
@@ -278,7 +302,13 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       return;
     }
 
-    const deployment = await createGitDeployment(project, 'HEAD');
+    const deployment = await createGitDeployment(
+      project,
+      'HEAD',
+      'manual',
+      undefined,
+      user.username
+    );
     void appendEvent({
       actorUserId: user.id,
       actorUsername: user.username,
@@ -314,6 +344,13 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
         return;
       }
 
+      // Look up project to get its slug — needed so the rollback's polling
+      // context can re-promote the stable URL when the rollback deploy goes ready.
+      const project = await getProject(projectId);
+      if (!project) {
+        notFound(ctx, `project ${projectId} not found`);
+        return;
+      }
       const deployment: Deployment = {
         id: crypto.randomUUID(),
         projectId,
@@ -326,6 +363,7 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
         status: 'queued',
         imageTag: source.imageTag,
         rolledBackFrom: source.id,
+        triggeredBy: user.username,
         createdAt: new Date().toISOString(),
       };
       await saveDeployment(deployment);
@@ -345,6 +383,11 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       triggerRollback({
         deploymentId: deployment.id,
         projectId,
+        slug: project.slug,
+        // Reuse the source's sha so the rollback URL reflects the commit
+        // being rolled back to (not the rollback deployment's own id).
+        sha: source.source.sha,
+        triggeredBy: user.username,
         framework: source.framework,
         imageTag: source.imageTag,
       }).catch(async (err) => {
@@ -492,11 +535,17 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       let redone: Deployment;
       let retrySha: string;
       if ((project.sourceKind ?? 'git') === 'zip') {
-        redone = await createZipDeployment(project);
+        redone = await createZipDeployment(project, user.username);
         retrySha = 'zip';
       } else {
         retrySha = source.source.sha && source.source.sha !== 'HEAD' ? source.source.sha : 'HEAD';
-        redone = await createGitDeployment(project, retrySha);
+        redone = await createGitDeployment(
+          project,
+          retrySha,
+          'manual',
+          undefined,
+          user.username
+        );
       }
       void appendEvent({
         actorUserId: user.id,

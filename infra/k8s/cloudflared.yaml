@@ -1,0 +1,166 @@
+# Cloudflare Tunnel — the cluster's only edge.
+#
+# cloudflared runs in-cluster, opens an outbound tunnel to Cloudflare's
+# edge. CF terminates TLS; traffic inside the cluster is HTTP. No ports
+# are exposed on the host (no port 80/443 mapping, no ingress-nginx
+# hostNetwork/hostPort, no mkcert, no cert-manager).
+#
+# All traffic routes through ingress-nginx by Host header. CF Tunnel
+# Public Hostname rules map public hostnames → ingress-nginx's ClusterIP
+# Service; ingress-nginx then routes by Host → user-app Service.
+#
+# ─── Setup (one-time) ────────────────────────────────────────────────────
+# 1. Cloudflare dashboard → Zero Trust → Networks → Tunnels → Create a
+#    tunnel → type "Cloudflared" → name it (e.g. web-deploy-prod) → copy
+#    the Tunnel token printed on the install page.
+# 2. Run setup-cloudflared.sh (or the master infra/setup.sh which calls
+#    it). It creates the namespace + token Secret + applies this manifest
+#    in one shot:
+#
+#      CLOUDFLARE_TUNNEL_TOKEN=<paste token> ./infra/k8s/setup-cloudflared.sh
+#
+#    The token is read from the env var so it never lands in shell history
+#    or the manifest itself. The script is idempotent — re-run to rotate.
+# 3. Back in CF dashboard → tunnel → Public Hostname tab → add rules:
+#
+#      dashboard.example.com  → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
+#      *.apps.example.com     → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
+#
+#    CF auto-creates the DNS CNAMEs pointing at <tunnel-id>.cfargotunnel.com.
+#    Wildcard rule MUST be last — cloudflared matches top-to-bottom.
+#
+# 4. SSL/TLS mode in CF dashboard → "Flexible" (CF→origin over HTTP).
+#
+# 5. Update .env on the control-plane:
+#
+#      OAUTH_REDIRECT_BASE=https://dashboard.example.com
+#      APPS_BASE_DOMAIN=apps.example.com
+#
+#    and update OAuth callback URLs in GitHub/GitLab/Bitbucket consoles to
+#    match (see .env.example).
+# ─────────────────────────────────────────────────────────────────────────
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudflared
+  labels:
+    # Match the convention other web-deploy namespaces use (apps/build).
+    app.kubernetes.io/part-of: web-deploy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: cloudflared
+  labels:
+    app.kubernetes.io/name: cloudflared
+    app.kubernetes.io/part-of: web-deploy
+spec:
+  # 2 replicas for HA — Cloudflare load-balances across healthy replicas
+  # automatically. If one dies, the other serves without interruption.
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cloudflared
+    spec:
+      containers:
+        - name: cloudflared
+          # Pin to a specific version in production — `latest` makes rollouts
+          # non-reproducible and can surprise you with breaking changes.
+          # Check https://hub.docker.com/r/cloudflare/cloudflared/tags for
+          # the current stable tag.
+          image: cloudflare/cloudflared:2024.10.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - tunnel
+            - --no-autoupdate
+            # Bind the Prometheus metrics endpoint to :2000 on all interfaces
+            # so kubelet's readiness/liveness probes (which hit :2000) can
+            # reach it. Without this, cloudflared picks a random loopback
+            # port per startup and probes never connect.
+            - --metrics
+            - 0.0.0.0:2000
+            # `run` with no UUID reads the tunnel ID from the token — works
+            # for tunnels created via the CF dashboard (token-bound).
+            - run
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflared-token
+                  key: token
+          # cloudflared exposes Prometheus metrics at :2000/metrics by default.
+          # Useful for the liveness/readiness probes + scraping if you add
+          # prometheus later.
+          ports:
+            - name: metrics
+              containerPort: 2000
+              protocol: TCP
+          # Liveness: cloudflared can lose its upstream connection and hang
+          # in a half-dead state. Pinging metrics catches that — if the
+          # metrics endpoint stops responding, restart the pod.
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Readiness: same endpoint. Pod gets removed from the tunnel's
+          # backends if this fails — Cloudflare routes around it.
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 2
+          resources:
+            # cloudflared is lightweight — a few MiB RSS, near-zero CPU when
+            # idle. Limits prevent a runaway memory leak (rare but possible
+            # after long uptimes) from destabilizing the node.
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            # Drop all Linux capabilities + run as non-root. cloudflared
+            # doesn't need either — pure userspace networking.
+            runAsNonRoot: true
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            # cloudflared writes a small origin cert + connection log to
+            # /tmp. readOnlyRootFilesystem requires a writable mount.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# PodDisruptionBudget — during node drains / cluster upgrades, ensure at
+# least 1 cloudflared replica stays available. Without this, a voluntary
+# disruption could evict both pods simultaneously and briefly drop the
+# tunnel (reconnects in ~5s but that's a 5s 5xx window for users).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudflared
+  namespace: cloudflared
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared

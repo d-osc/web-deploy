@@ -1,4 +1,4 @@
-import { header, nav, a, h1, button, div, img, span } from 'elit/el';
+import { header, nav, h1, button, div, img, span } from 'elit/el';
 import { routerLink } from 'elit/router';
 import { reactive } from 'elit/state';
 import { router } from '../router.ts';
@@ -61,8 +61,7 @@ export function Header() {
             'Sign out'
           )
         );
-      }),
-      a({ href: 'https://harbor.127.0.0.1.sslip.io:8443', target: '_blank' }, 'Harbor')
+      })
     )
   );
 }

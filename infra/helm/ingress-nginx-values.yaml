@@ -1,0 +1,16 @@
+# ingress-nginx values.
+#
+# Ingress is reached only via Cloudflare Tunnel — cloudflared opens an
+# outbound tunnel to CF's edge, and CF routes public hostnames to
+# http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80.
+# No hostNetwork, no hostPort, no LoadBalancer. DaemonSet + ClusterIP is
+# enough for cloudflared to reach via in-cluster DNS.
+#
+# admissionWebhooks disabled: avoids webhook-related issues during dev cluster
+# teardown/recreate (the validating webhook can block resource deletion).
+controller:
+  kind: DaemonSet
+  admissionWebhooks:
+    enabled: false
+  service:
+    type: ClusterIP

@@ -19,12 +19,12 @@ import {
 } from './db/deployments.ts';
 import { listEnvVarsByProject, scopeOf } from './db/env-vars.ts';
 import { decrypt } from './crypto/aes.ts';
-import { listVerifiedDomainsByProject } from './db/domains.ts';
 import { getVcsToken } from './db/vcs-tokens.ts';
 import { getNotificationConfig } from './db/notifications.ts';
 import { dispatchNotification, decryptTargets } from './notifications/dispatch.ts';
 import { reportCommitStatus, type CommitState } from './webhooks/commit-status.ts';
 import { zipUrlFor } from './uploads/storage.ts';
+import { deploymentHostSegment } from './projects/slug.ts';
 import type {
   Engine,
   GitProvider,
@@ -133,6 +133,27 @@ async function notify(
 export interface TriggerBuildInput {
   deploymentId: string;
   projectId: string;
+  /**
+   * Project slug, used to derive the stable URL host on first successful
+   * main-branch deploy (`<slug>.<APPS_BASE_DOMAIN>`). Optional for back-compat
+   * — legacy callers without it get a runtime error inside
+   * applyProjectStableRouting if APPS_BASE_DOMAIN is set but no slug was
+   * passed. New callers should always thread it through.
+   */
+  slug: string;
+  /**
+   * The deployment's source sha (git commit SHA, or `zip-<timestamp>` for
+   * zip uploads, or rollback source sha). Used to build the per-deployment
+   * URL: `<short-sha>-<slug>-<username>.<base>`. Required.
+   */
+  sha: string;
+  /**
+   * Username of the user who triggered this deploy. Becomes the third
+   * segment of the per-deployment URL. Optional — falls back to 'deploy'
+   * when absent (e.g. webhook-triggered git deploys where we only have
+   * commitAuthor, which is read off the Deployment record at URL-build time).
+   */
+  triggeredBy?: string;
   framework: string;
   gitSource: { provider: GitProvider; repo: string; branch: string };
   /**
@@ -247,6 +268,9 @@ export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
 
   startBuildPolling(input.deploymentId, jobName, {
     projectId: input.projectId,
+    slug: input.slug,
+    sha: input.sha,
+    triggeredBy: input.triggeredBy,
     framework: input.framework,
     imageTag,
     preview: input.preview,
@@ -255,9 +279,15 @@ export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
 
 interface BuildContext {
   projectId: string;
+  /** Project slug — used to derive the stable URL host. See TriggerBuildInput.slug. */
+  slug: string;
+  /** Deployment source sha — used to build the per-deploy URL. */
+  sha: string;
+  /** Triggering user's username — third segment of the per-deploy URL. */
+  triggeredBy?: string;
   framework: string;
   imageTag: string;
-  /** Set when this is a PR preview. Drives preview hostname + commit status reports. */
+  /** Set when this is a PR preview. Drives commit status reports. */
   preview?: PreviewContext;
 }
 
@@ -363,16 +393,26 @@ async function triggerDeploy(deploymentId: string, ctx: BuildContext): Promise<v
         .filter((v) => scopeOf(v) === 'runtime')
         .map((v) => [v.key, decrypt(v.encryptedValue)])
     );
-    const verifiedDomains = await listVerifiedDomainsByProject(ctx.projectId);
-    const customDomains = verifiedDomains.map((d) => d.hostname);
+    // Compute the per-deployment host segment `<short-sha>-<slug>-<username>`.
+    // Priority for the username: ctx.triggeredBy (manual/CLI/zip deploys) →
+    // deployment record's commitAuthor (webhook git deploys) → 'deploy'.
+    // Resolving once here keeps the URL stable across poll ticks.
+    const deploymentRecord = await getDeployment(deploymentId);
+    const username = ctx.triggeredBy
+      ?? deploymentRecord?.source.commitAuthor
+      ?? undefined;
+    const hostSegment = deploymentHostSegment({
+      sha: ctx.sha,
+      slug: ctx.slug,
+      username,
+    });
     const result = await startDeploy({
       deploymentId,
       projectId: ctx.projectId,
       framework: ctx.framework,
       imageTag: ctx.imageTag,
       envVars,
-      customDomains,
-      hostname: ctx.preview?.host,
+      host: hostSegment,
     });
     await patchDeployment(deploymentId, {
       k8sDeployment: result.k8sDeployment,
@@ -402,6 +442,12 @@ async function triggerDeploy(deploymentId: string, ctx: BuildContext): Promise<v
 export interface TriggerRollbackInput {
   deploymentId: string;
   projectId: string;
+  /** Project slug — needed so triggerDeploy's BuildContext can promote the stable URL on ready. */
+  slug: string;
+  /** Source sha of the deployment being rolled back to (preserves original URL semantics). */
+  sha: string;
+  /** Username of the user initiating the rollback. */
+  triggeredBy?: string;
   framework: string;
   imageTag: string;
 }
@@ -413,6 +459,9 @@ export interface TriggerRollbackInput {
 export async function triggerRollback(input: TriggerRollbackInput): Promise<void> {
   await triggerDeploy(input.deploymentId, {
     projectId: input.projectId,
+    slug: input.slug,
+    sha: input.sha,
+    triggeredBy: input.triggeredBy,
     framework: input.framework,
     imageTag: input.imageTag,
   });
@@ -491,6 +540,12 @@ export async function autoRollbackFromFailure(failedDeploymentId: string): Promi
   triggerRollback({
     deploymentId: rollback.id,
     projectId: failed.projectId,
+    slug: await resolveSlug(failed.projectId),
+    // Reuse the target's sha so the rollback URL matches the original
+    // deploy's URL semantics (same commit, just re-deployed).
+    sha: target.source.sha,
+    // Auto-rollback isn't user-triggered; leave triggeredBy undefined so
+    // triggerDeploy falls back to commitAuthor on the new deployment record.
     framework: target.framework,
     imageTag: target.imageTag,
   }).catch(async (err) => {
@@ -614,7 +669,7 @@ function startDeployPolling(
         // a requirement for "deploy succeeded".
         if (ctx && !ctx.preview) {
           try {
-            await applyProjectStableRouting(ctx.projectId, deploymentId, ctx.framework);
+            await applyProjectStableRouting(ctx.projectId, ctx.slug, deploymentId, ctx.framework);
           } catch (err) {
             console.error(
               `[deploy-pipeline] applyProjectStableRouting failed for ${ctx.projectId}:`,
@@ -742,6 +797,9 @@ export async function resumeInflightDeployments(): Promise<void> {
       }
       startBuildPolling(d.id, d.jobName, {
         projectId: d.projectId,
+        slug: await resolveSlug(d.projectId),
+        sha: d.source.sha,
+        triggeredBy: d.triggeredBy,
         framework: d.framework,
         imageTag: d.imageTag,
         preview: d.kind === 'preview' && d.previewHost && d.source.sha
@@ -765,6 +823,9 @@ export async function resumeInflightDeployments(): Promise<void> {
       }
       startDeployPolling(d.id, d.k8sDeployment, d.url, {
         projectId: d.projectId,
+        slug: await resolveSlug(d.projectId),
+        sha: d.source.sha,
+        triggeredBy: d.triggeredBy,
         framework: d.framework,
         imageTag: d.imageTag ?? '',
         preview: d.kind === 'preview' && d.previewHost && d.source.sha
@@ -786,6 +847,12 @@ export async function resumeInflightDeployments(): Promise<void> {
 export interface TriggerPreviewBuildInput {
   deploymentId: string;
   projectId: string;
+  /** Project slug — required by TriggerBuildInput. */
+  slug: string;
+  /** PR head sha — used as the `<short-sha>` segment of the preview URL. */
+  sha: string;
+  /** PR author username (when known) — third segment of the preview URL. */
+  triggeredBy?: string;
   framework: string;
   engine?: Engine;
   gitSource: { provider: GitProvider; repo: string; branch: string };
@@ -812,6 +879,9 @@ export async function triggerPreviewBuild(
   await triggerBuild({
     deploymentId: input.deploymentId,
     projectId: input.projectId,
+    slug: input.slug,
+    sha: input.sha,
+    triggeredBy: input.triggeredBy,
     framework: input.framework,
     engine: input.engine,
     gitSource: input.gitSource,
@@ -864,4 +934,17 @@ async function resolveRepo(projectId: string): Promise<string> {
   const { listProjects } = await import('./db/projects.ts');
   const projects = await listProjects();
   return projects.find((p) => p.id === projectId)?.gitSource.repo ?? '';
+}
+
+/**
+ * Look up a project's slug. Falls back to the projectId for legacy projects
+ * that haven't been backfilled yet (defensive — boot-resume runs before
+ * backfill completes on first restart after the slug rollout, and a missing
+ * slug there shouldn't crash the deploy poller).
+ */
+async function resolveSlug(projectId: string): Promise<string> {
+  const { listProjects } = await import('./db/projects.ts');
+  const projects = await listProjects();
+  const project = projects.find((p) => p.id === projectId);
+  return project?.slug ?? projectId;
 }

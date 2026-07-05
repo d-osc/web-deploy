@@ -10,8 +10,10 @@
   "scripts": {
     "dev": "elit dev",
     "build": "elit build",
+    "build-preview": "elit build-preview",
     "preview": "elit preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/patch-elit-build.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

@@ -4,13 +4,10 @@ metadata:
   name: web-deploy
 servers: 1
 agents: 0
-ports:
-  - port: 8080:80
-    nodeFilters:
-      - loadbalancer
-  - port: 8443:443
-    nodeFilters:
-      - loadbalancer
+# No host ports. The cluster is reachable only via Cloudflare Tunnel
+# (cloudflared runs in-cluster and opens an outbound tunnel to CF's edge).
+# If you need to reach a Service from the host for debugging, use
+# `kubectl port-forward`.
 options:
   k3s:
     extraArgs:

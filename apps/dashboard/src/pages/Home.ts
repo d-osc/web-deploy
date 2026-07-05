@@ -16,12 +16,6 @@ export function HomePage() {
       { className: 'home__status' },
       ul(
         li(routerLink(router, { to: '/projects' }, 'Projects')),
-        li(
-          a(
-            { href: 'https://harbor.127.0.0.1.sslip.io:8443', target: '_blank' },
-            'Harbor registry'
-          )
-        ),
         li(a({ href: '/api/health' }, 'API health'))
       )
     ),

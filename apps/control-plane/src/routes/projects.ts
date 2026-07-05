@@ -13,20 +13,20 @@ import { removePendingForProject } from '../db/invitations.ts';
 import { generateWebhookSecret } from '../webhooks/verify.ts';
 import { listDeploymentsByProject, deleteDeploymentsByProject } from '../db/deployments.ts';
 import { deleteEnvVarsByProject } from '../db/env-vars.ts';
-import { deleteDomainsByProject } from '../db/domains.ts';
 import { deleteVcsToken } from '../db/vcs-tokens.ts';
 import { deleteNotificationConfig } from '../db/notifications.ts';
 import { stopPollersForProject } from '../build-pipeline.ts';
 import { createZipDeployment } from './deployments.ts';
 import { teardownDeploy, teardownProjectStableRouting } from '@web-deploy/deploy-orchestrator';
 import { deleteProjectRepository } from '@web-deploy/build-orchestrator';
-import { deleteJob, deleteCertificate } from '@web-deploy/k8s-client';
-import { certNameFor } from '../domain-pipeline.ts';
+import { deleteJob } from '@web-deploy/k8s-client';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
 import { config } from '../config.ts';
 import { saveZip, deleteZip, readZip } from '../uploads/storage.ts';
 import { findStripPrefix, extractPackageJsonScripts } from '../uploads/zip-scan.ts';
 import { inspectGitRepo, friendlyGitError } from '../uploads/git-scan.ts';
+import { slugify, uniqueSlug } from '../projects/slug.ts';
+import { ensureProjectDnsRecord, deleteProjectDnsRecord } from '../cloudflare/dns.ts';
 
 function badRequest(ctx: ServerRouteContext, message: string): void {
   const body: ApiError = { error: 'bad_request', message };
@@ -91,10 +91,20 @@ const ALLOWED_ENGINES: Engine[] = ['node', 'deno', 'bun'];
  * control plane env var), so we don't persist it — every response computes
  * it on the fly. Keep this consistent with
  * `projectStableUrl()` in deploy-orchestrator.
+ *
+ * HTTPS scheme is hardcoded — Cloudflare terminates TLS at its edge. No port
+ * suffix — the public DNS resolves to CF Edge which serves 443.
  */
 function withStableUrl(project: Project): Project {
-  const base = process.env.APPS_BASE_DOMAIN ?? '127.0.0.1.sslip.io';
-  return { ...project, stableUrl: `http://${project.id}.${base}:8080/` };
+  const base = process.env.APPS_BASE_DOMAIN;
+  if (!base) throw new Error('APPS_BASE_DOMAIN env var is required');
+  // Defensive: legacy projects without a slug (created before slug rollout,
+  // and not yet backfilled on this boot) get a fallback to the projectId so
+  // the API doesn't 500. The boot-time backfill in db/projects.ts writes
+  // slug onto every project record, so this branch is only hit between
+  // server start and the first backfill completion.
+  const hostSegment = project.slug ?? project.id;
+  return { ...project, stableUrl: `https://${hostSegment}.${base}/` };
 }
 
 /**
@@ -354,9 +364,20 @@ export function registerProjectRoutes(api: ServerRouter): void {
     }
 
     const projects = await listProjects();
+    // Generate the id BEFORE the slug so uniqueSlug can prepend it on
+    // collision (`<id>-<slugified-name>`). Without an id, two projects with
+    // the same name would get `-2`/`-3` suffixes; with it, the colliding one
+    // gets a guaranteed-unique prefix that still surfaces the name.
+    const id = crypto.randomUUID();
+    const slug = uniqueSlug(
+      slugify(body.name),
+      projects.map((p) => p.slug).filter(Boolean),
+      id
+    );
     const project: Project = {
-      id: crypto.randomUUID(),
+      id,
       name: body.name,
+      slug,
       framework,
       engine,
       gitSource: body.gitSource ?? { provider: 'github', repo: '', branch: 'main' },
@@ -381,6 +402,14 @@ export function registerProjectRoutes(api: ServerRouter): void {
     };
     projects.push(project);
     await saveProjects(projects);
+    // Provision CF DNS for the stable URL (`<slug>.<zone>`). Best-effort —
+    // if CF API is unreachable, the project still saves; backfill on next
+    // boot will retry. Logged not awaited to keep create latency low.
+    if (project.slug) {
+      void ensureProjectDnsRecord(project.slug).catch((err) =>
+        console.error(`[cloudflare] ensureProjectDnsRecord(${project.slug}):`, err)
+      );
+    }
     // Creator becomes the project owner in project_members so the
     // collaborator list / role checks work uniformly for created vs legacy
     // projects.
@@ -551,6 +580,13 @@ export function registerProjectRoutes(api: ServerRouter): void {
     const project: Project = {
       id: projectId,
       name,
+      // projectId is already generated above (before the bytes were read);
+      // uniqueSlug prepends it on collision → `<projectId>-<slugified-name>`.
+      slug: uniqueSlug(
+        slugify(name),
+        projects.map((p) => p.slug).filter(Boolean),
+        projectId
+      ),
       framework: 'auto',
       engine,
       sourceKind: 'zip',
@@ -571,6 +607,13 @@ export function registerProjectRoutes(api: ServerRouter): void {
     };
     projects.push(project);
     await saveProjects(projects);
+    // Same DNS-provisioning pattern as the JSON create path above — see
+    // comment there. Fire-and-forget; backfill on boot covers any miss.
+    if (project.slug) {
+      void ensureProjectDnsRecord(project.slug).catch((err) =>
+        console.error(`[cloudflare] ensureProjectDnsRecord(${project.slug}):`, err)
+      );
+    }
     await addMember(projectId, user.id, 'owner', user.id);
     await saveZip(projectId, bytes);
 
@@ -591,7 +634,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
 
     // Kick off the first deployment. Fire-and-forget — failures land in the
     // deployment row's errorMessage and surface in the UI's deployment list.
-    createZipDeployment(project).catch((err) =>
+    createZipDeployment(project, user.username).catch((err) =>
       console.error(`[projects] initial zip deploy for ${projectId}:`, err)
     );
 
@@ -724,7 +767,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     }).catch((err) => console.error('[audit] project.reupload-zip:', err));
 
     // Trigger a fresh deployment from the new zip.
-    const deployment = await createZipDeployment(updated);
+    const deployment = await createZipDeployment(updated, user.username);
     ctx.res.json({ project: updated, deployment });
   });
 
@@ -932,6 +975,13 @@ export function registerProjectRoutes(api: ServerRouter): void {
       id: existing.id,
       createdAt: existing.createdAt,
       name: body.name,
+      // Slug is intentionally preserved across renames — immutability keeps
+      // existing stable URLs / README links working. Update via the slug-
+      // migration path is out of scope (would require coordinated Ingress
+      // + DNS rewrite). Defensive: existing.slug may be undefined on a legacy
+      // project that hasn't been backfilled yet; fall back to slugify(name)
+      // so the constraint holds without waiting for backfill to run.
+      slug: existing.slug ?? slugify(body.name),
       framework: body.framework?.trim() || existing.framework,
       engine: body.engine && isValidEngine(body.engine)
         ? (body.engine as string).toLowerCase() as Engine
@@ -968,6 +1018,19 @@ export function registerProjectRoutes(api: ServerRouter): void {
       return;
     }
 
+    // Delete the project's explicit CF DNS record FIRST so the stable URL
+    // goes NXDOMAIN before k8s teardown finishes — a request that races
+    // with the cascade sees NXDOMAIN rather than 404, which is a cleaner
+    // "this project is gone" signal. Best-effort; failure doesn't abort
+    // the rest of the cascade. (The wildcard `*.<zone>` rule that backs
+    // per-deployment URLs is intentionally untouched — it serves other
+    // projects' deployments.)
+    if (existing.slug) {
+      void deleteProjectDnsRecord(existing.slug).catch((err) =>
+        console.error(`[projects] deleteProjectDnsRecord ${existing.slug}:`, err)
+      );
+    }
+
     const summary = await cascadeDeleteProject(id);
     void appendEvent({
       actorUserId: user.id,
@@ -977,18 +1040,16 @@ export function registerProjectRoutes(api: ServerRouter): void {
       metadata: {
         name: existing.name,
         deploymentsRemoved: summary.deploymentsRemoved,
-        domainsRemoved: summary.domainsRemoved,
         k8sTornDown: summary.k8sTornDown,
         jobsDeleted: summary.jobsDeleted,
-        certsDeleted: summary.certsDeleted,
         harborRepoDeleted: summary.harborRepoDeleted,
       },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.delete:', err));
     console.log(
       `[projects] deleted ${id}: ${summary.deploymentsRemoved} deployments, ` +
-        `${summary.domainsRemoved} domains, ${summary.k8sTornDown} k8s apps, ` +
-        `${summary.jobsDeleted} build jobs, ${summary.certsDeleted} certs, ` +
+        `${summary.k8sTornDown} k8s apps, ` +
+        `${summary.jobsDeleted} build jobs, ` +
         `harbor repo ${summary.harborRepoDeleted ? 'deleted' : 'FAILED'}`
     );
 
@@ -1011,17 +1072,14 @@ export function registerProjectRoutes(api: ServerRouter): void {
  */
 interface CascadeSummary {
   deploymentsRemoved: number;
-  domainsRemoved: number;
   k8sTornDown: number;
   jobsDeleted: number;
-  certsDeleted: number;
   /** True if Harbor image repository was deleted (or already gone). False if API call failed. */
   harborRepoDeleted: boolean;
 }
 
 async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> {
   const BUILD_NAMESPACE = process.env.BUILD_NAMESPACE ?? 'web-deploy-build';
-  const APPS_NAMESPACE = process.env.APPS_NAMESPACE ?? 'web-deploy-apps';
 
   await stopPollersForProject(projectId);
 
@@ -1062,15 +1120,7 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
       console.error(`[projects] deleteProjectRepository ${projectId}:`, err)
     );
 
-  const removedDomains = await deleteDomainsByProject(projectId);
-  let certsDeleted = 0;
-  for (const dom of removedDomains) {
-    if (dom.status !== 'verified' && dom.sslStatus !== 'ready') continue;
-    await deleteCertificate(APPS_NAMESPACE, certNameFor(dom.hostname)).catch((err) =>
-      console.error(`[projects] deleteCertificate ${dom.hostname}:`, err)
-    );
-    certsDeleted++;
-  }
+  // (BYO custom domains feature removed — no per-domain cert cleanup needed.)
 
   await deleteEnvVarsByProject(projectId);
   await deleteVcsToken(projectId);
@@ -1089,10 +1139,8 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
 
   return {
     deploymentsRemoved,
-    domainsRemoved: removedDomains.length,
     k8sTornDown,
     jobsDeleted,
-    certsDeleted,
     harborRepoDeleted,
   };
 }

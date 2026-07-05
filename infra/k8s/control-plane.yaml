@@ -1,0 +1,142 @@
+# web-deploy control-plane — API server + dashboard.
+#
+# Stateful (SQLite + uploads dir) so replicas=1 + a PVC. Scaling horizontally
+# would require moving SQLite to Postgres + sharing the uploads dir; not in
+# scope for v1.
+#
+# Image is pushed by `infra/deploy.sh` to the in-cluster Harbor over HTTP —
+# the k3d node is configured (via infra/k8s/setup-k3d-node.sh) to pull from
+# harbor-core.harbor.svc.cluster.local:80. Pulls use the `harbor-pull`
+# imagePullSecret (created by setup-control-plane.sh).
+#
+# Env vars are read from the `control-plane-env` Secret via envFrom. The
+# Secret is created by setup-control-plane.sh from the operator's .env file
+# on the host. Re-run setup-control-plane.sh after editing .env to update.
+#
+# ─── Health probes ──────────────────────────────────────────────────────
+# Readiness: /api/health returns 200 once the API is mounted + DB is open.
+# Liveness: same endpoint — restart pod if it stops responding.
+# Initial delays are generous because elit dev has to transpile + mount ~25
+# route modules on boot; cold start is ~10–15s on a modest node.
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: web-deploy-platform
+  labels:
+    app.kubernetes.io/part-of: web-deploy
+---
+# Persistent storage for /app/data — SQLite DB + uploaded zip sources.
+# local-path (k3d default) is fine for single-replica. For real prod with
+# multi-replica, swap for a networked StorageClass.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: control-plane-data
+  namespace: web-deploy-platform
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: control-plane
+  namespace: web-deploy-platform
+  labels:
+    app.kubernetes.io/name: control-plane
+    app.kubernetes.io/part-of: web-deploy
+spec:
+  # Single replica — SQLite + zip uploads dir are not multi-writer safe.
+  replicas: 1
+  strategy:
+    # Recreate avoids two pods fighting over the PVC (RWOne). Rolling would
+    # scale to 2 briefly and the second pod fails to mount the volume —
+    # noisy + slow. Recreate is cleaner for single-replica stateful.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: control-plane
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: control-plane
+    spec:
+      imagePullSecrets:
+        - name: harbor-pull
+      containers:
+        - name: control-plane
+          # Built + pushed by infra/deploy.sh. Tag pinned to `latest` for
+          # simplicity — deploy.sh always rebuilds + restarts on each run,
+          # so latest always points at the most recent build. ImagePullPolicy
+          # Always ensures k3d doesn't cache stale latest tags.
+          image: harbor-core.harbor.svc.cluster.local:80/web-deploy/control-plane:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 4000
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: control-plane-env
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          # Readiness gates traffic — pod gets Service endpoints once /api/health
+          # is up. Liveness restarts the pod if it dies post-startup.
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6   # 60s before marked NotReady — elit dev is slow
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            # elit dev transpiles TS at request time for the first hit per
+            # module — modest CPU burst helps cold start. Memory is dominated
+            # by node_modules + transpiled module cache.
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
+          securityContext:
+            # node:20-alpine has user node (UID 1000). Run as that — control-
+            # plane doesn't need root.
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: control-plane-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: control-plane
+  namespace: web-deploy-platform
+  labels:
+    app.kubernetes.io/name: control-plane
+    app.kubernetes.io/part-of: web-deploy
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: control-plane
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http
+      protocol: TCP

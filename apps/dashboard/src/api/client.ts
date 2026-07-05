@@ -8,8 +8,6 @@ import type {
   CreateDeploymentResponse,
   EnvVarListItem,
   EnvVarListResponse,
-  Domain,
-  DomainListResponse,
   WebhookConfig,
   RotateWebhookSecretResponse,
   ProvisionWebhookResponse,
@@ -505,26 +503,6 @@ export const api = {
     );
     return r.vars;
   },
-  listDomains: async (projectId: string): Promise<Domain[]> => {
-    const r = await apiFetch<DomainListResponse>(
-      `/api/projects/${projectId}/domains`
-    );
-    return r.domains;
-  },
-  createDomain: (projectId: string, hostname: string) =>
-    apiFetch<Domain>(`/api/projects/${projectId}/domains`, {
-      method: 'POST',
-      body: JSON.stringify({ hostname }),
-    }),
-  deleteDomain: (projectId: string, domainId: string) =>
-    apiFetch<{ ok: true }>(`/api/projects/${projectId}/domains/${domainId}`, {
-      method: 'DELETE',
-    }),
-  verifyDomain: (projectId: string, domainId: string) =>
-    apiFetch<Domain>(
-      `/api/projects/${projectId}/domains/${domainId}/verify`,
-      { method: 'POST' }
-    ),
   getWebhookConfig: (projectId: string) =>
     apiFetch<WebhookConfig>(`/api/projects/${projectId}/webhook`),
   rotateWebhookSecret: async (

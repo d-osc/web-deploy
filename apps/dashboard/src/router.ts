@@ -15,7 +15,6 @@ import { DeploymentsPage } from './pages/project/Deployments.ts';
 import { MembersPage } from './pages/project/Members.ts';
 import { EnvVarsPage } from './pages/project/EnvVars.ts';
 import { ScriptsPage } from './pages/project/Scripts.ts';
-import { DomainsPage } from './pages/project/Domains.ts';
 import { WebhookPage } from './pages/project/Webhook.ts';
 import { PreviewDeploysPage } from './pages/project/PreviewDeploys.ts';
 import { NotificationsPage } from './pages/project/Notifications.ts';
@@ -110,16 +109,6 @@ const routes: Route[] = [
         params.id as string,
         'scripts',
         ScriptsPage({ projectId: params.id as string })
-      ),
-    beforeEnter: requireAuth,
-  },
-  {
-    path: '/projects/:id/domains',
-    component: (params: RouteParams) =>
-      projectTab(
-        params.id as string,
-        'domains',
-        DomainsPage({ projectId: params.id as string })
       ),
     beforeEnter: requireAuth,
   },

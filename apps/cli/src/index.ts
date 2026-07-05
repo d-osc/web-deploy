@@ -13,7 +13,6 @@ import { cancelCommand } from './commands/cancel.js';
 import { retryCommand } from './commands/retry.js';
 import { logsCommand } from './commands/logs.js';
 import { envCommand } from './commands/env.js';
-import { domainsCommand } from './commands/domains.js';
 import { webhooksCommand } from './commands/webhooks.js';
 import { vcsTokenCommand } from './commands/vcs-token.js';
 import { notificationsCommand } from './commands/notifications.js';
@@ -125,12 +124,6 @@ const COMMANDS: CommandSpec[] = [
     usage: 'env <get|set|unset> <project-id> [...]',
     help: 'Manage project environment variables',
     run: envCommand,
-  },
-  {
-    name: 'domains',
-    usage: 'domains <list|add|remove|verify> <project-id> [host]',
-    help: 'Manage custom domains for a project',
-    run: domainsCommand,
   },
   {
     name: 'webhooks',

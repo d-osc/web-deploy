@@ -20,7 +20,6 @@ import { registerAuditLogRoutes } from './routes/audit-log.ts';
 import { registerProjectRoutes } from './routes/projects.ts';
 import { registerDeploymentRoutes } from './routes/deployments.ts';
 import { registerEnvVarRoutes } from './routes/env-vars.ts';
-import { registerDomainRoutes } from './routes/domains.ts';
 import { registerWebhookRoutes } from './routes/webhooks.ts';
 import { registerVcsTokenRoutes } from './routes/vcs-tokens.ts';
 import { registerNotificationRoutes } from './routes/notifications.ts';
@@ -29,6 +28,8 @@ import { registerGitlabReposRoutes } from './routes/gitlab-repos.ts';
 import { registerBitbucketReposRoutes } from './routes/bitbucket-repos.ts';
 import { registerZipUploadsRoutes } from './routes/zip-uploads.ts';
 import { resumeInflightDeployments } from './build-pipeline.ts';
+import { backfillProjectSlugs, listProjects } from './db/projects.ts';
+import { backfillProjectDnsRecords } from './cloudflare/dns.ts';
 import { hasAnyAdmin } from './db/users.ts';
 
 export const api = new ServerRouter();
@@ -51,7 +52,6 @@ registerAuditLogRoutes(api);
 registerProjectRoutes(api);
 registerDeploymentRoutes(api);
 registerEnvVarRoutes(api);
-registerDomainRoutes(api);
 registerWebhookRoutes(api);
 registerVcsTokenRoutes(api);
 registerNotificationRoutes(api);
@@ -60,9 +60,29 @@ registerGitlabReposRoutes(api);
 registerBitbucketReposRoutes(api);
 registerZipUploadsRoutes(api);
 
-void resumeInflightDeployments().catch((err) =>
-  console.error('[server] resumeInflightDeployments failed:', err)
-);
+// Backfill the slug field on any legacy projects (created before slug shipped)
+// BEFORE resumeInflightDeployments attaches pollers — otherwise the first
+// poller to fire `applyProjectStableRouting` could see a missing slug and
+// create the stable Ingress with the wrong (projectId) host. Chained with
+// .then() so order is guaranteed without blocking server boot on either call.
+//
+// Also runs backfillProjectDnsRecords after slugs are stable — ensures every
+// project has an explicit CF DNS record for `<slug>.<zone>` (so deleting a
+// project makes its URL NXDOMAIN instead of just 404'ing). Order matters:
+// DNS backfill needs slugs assigned first.
+void backfillProjectSlugs()
+  .then(() => listProjects())
+  .then((projects) =>
+    backfillProjectDnsRecords(
+      projects.map((p) => p.slug).filter((s): s is string => typeof s === 'string' && s.length > 0)
+    )
+  )
+  .catch((err) => console.error('[server] backfill failed:', err))
+  .finally(() => {
+    void resumeInflightDeployments().catch((err) =>
+      console.error('[server] resumeInflightDeployments failed:', err)
+    );
+  });
 
 // Bootstrap hint: if no admin exists, surface the claim token on boot so the
 // operator can complete first-time setup. Fire-and-forget; if the users DB

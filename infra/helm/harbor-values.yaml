@@ -1,19 +1,23 @@
+# Harbor chart values — HTTP-only.
+#
+# Harbor is reached only in-cluster (Kaniko pushes via ClusterIP DNS) or via
+# Cloudflare Tunnel if external access is needed. Either way TLS terminates
+# at CF Edge; Harbor itself serves plain HTTP. No mkcert, no cert-manager.
 expose:
   type: ingress
   tls:
-    enabled: true
-    certSource: secret
-    secret:
-      secretName: harbor-tls
-      notarySecretName: harbor-tls
+    enabled: false
   ingress:
     hosts:
-      core: harbor.127.0.0.1.sslip.io
+      core: harbor-core.harbor.svc.cluster.local
     className: nginx
     annotations:
       nginx.ingress.kubernetes.io/proxy-body-size: "0"
 
-externalURL: https://harbor.127.0.0.1.sslip.io:8443
+# The URL Harbor advertises to clients. In-cluster path — matches what
+# setup-k3d-node.sh configures containerd to use. Kaniko reads its own
+# registry URL from env, not from this value.
+externalURL: http://harbor-core.harbor.svc.cluster.local:80
 
 # Disable optional heavy components for MVP
 trivy:
