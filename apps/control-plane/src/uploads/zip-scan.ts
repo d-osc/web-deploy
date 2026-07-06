@@ -11,11 +11,16 @@
  * `/workspace/<folder>/package.json`.
  *
  * Algorithm: parse the End-of-Central-Directory record, walk every central
- * directory entry, and find the root-most "project marker" file. The marker
- * priority (highest first) is:
- *   1. package.json — Node/Bun projects, also covers most everything else
- *   2. deno.json / deno.jsonc — Deno-native projects
- *   3. bun.lockb / bun.lock — Bun projects without package.json (rare)
+ * directory entry, and find the root-most "project marker" file. Markers
+ * cover all supported languages (see PROJECT_MARKERS + DOTNET_EXTENSIONS):
+ *   • JS: package.json / deno.json[c] / bun.lock[b]
+ *   • Python: requirements.txt / pyproject.toml / Pipfile
+ *   • Ruby: Gemfile
+ *   • PHP: composer.json
+ *   • Elixir: mix.exs
+ *   • Go: go.mod
+ *   • Java: pom.xml / build.gradle[.kts]
+ *   • .NET: *.csproj / *.sln / *.fsproj
  *
  * Once we know the marker's path, the strip prefix is everything before
  * the filename. For `package.json` at root, prefix is ''. For
@@ -30,18 +35,58 @@
  */
 
 import { inflateRawSync } from 'node:zlib';
+import type { Framework } from '@web-deploy/shared-types';
+import { detectFramework } from './detect-framework.ts';
 
 const EOCD_SIGNATURE = 0x06054b50; // PK\x05\x06
 const CD_SIGNATURE = 0x02014b50; // PK\x01\x02
 const LOCAL_SIGNATURE = 0x04034b50; // PK\x03\x04
 
 const PROJECT_MARKERS = [
+  // JS runtimes — highest priority (package.json wins over composer.json
+  // when a PHP project vendors JS assets, etc.).
   'package.json',
   'deno.json',
   'deno.jsonc',
   'bun.lockb',
   'bun.lock',
+  // Non-JS interpreted languages.
+  'requirements.txt',
+  'pyproject.toml',
+  'Pipfile',
+  'Gemfile',
+  'Gemfile.lock',
+  'composer.json',
+  'composer.lock',
+  'mix.exs',
+  // Compiled languages.
+  'go.mod',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
 ];
+
+/**
+ * .NET uses filename-by-extension markers (*.csproj, *.sln, *.fsproj) — any
+ * name. ZIP's `indexOf` exact match doesn't cover this; check separately.
+ */
+const DOTNET_EXTENSIONS = ['.csproj', '.sln', '.fsproj'];
+
+/**
+ * Return marker priority for a basename. Lower = stronger preference.
+ * -1 = not a marker.
+ *
+ * Order mirrors detect-engine.ts MARKERS so both detection paths agree on
+ * which marker wins when several are present at the same depth.
+ */
+function markerPriorityFor(basename: string): number {
+  const idx = PROJECT_MARKERS.indexOf(basename);
+  if (idx !== -1) return idx;
+  if (DOTNET_EXTENSIONS.some((ext) => basename.endsWith(ext))) {
+    return PROJECT_MARKERS.length; // lowest priority among markers
+  }
+  return -1;
+}
 
 /**
  * Find the End-of-Central-Directory record. Per spec it lives at the very
@@ -168,7 +213,7 @@ export function findStripPrefix(bytes: Buffer): string {
   const candidates: Array<{ entry: CdEntry; markerPriority: number }> = [];
   for (const entry of entries) {
     const base = entry.filename.split('/').pop() ?? entry.filename;
-    const markerIdx = PROJECT_MARKERS.indexOf(base);
+    const markerIdx = markerPriorityFor(base);
     if (markerIdx !== -1) {
       candidates.push({ entry, markerPriority: markerIdx });
     }
@@ -252,4 +297,67 @@ export function extractPackageJsonScripts(
     if (typeof v === 'string') out[k] = v;
   }
   return out;
+}
+
+/**
+ * Detect the framework (next/nuxt/react/vue/.../auto) from a zip by reading
+ * the root package.json + scanning the file list. Mirrors extractPackage-
+ * JsonScripts in shape — same zip, same stripPrefix, same entry lookup.
+ *
+ * Used by the upload-zip route to auto-stamp Project.framework when the
+ * client doesn't pass an explicit ?framework= query param. Returns null
+ * when package.json is missing or unparseable, OR when no detection rule
+ * matches — caller falls back to 'auto' in either case.
+ *
+ * The file list (used for elit.config.ts detection) comes from the central
+ * directory's filenames — no decompression needed for that part.
+ */
+export function detectFrameworkFromZip(
+  bytes: Buffer,
+  stripPrefix: string
+): Framework | null {
+  let entries: CdEntry[];
+  try {
+    entries = readCentralDirectory(bytes);
+  } catch {
+    return null;
+  }
+  // Strip-prefix-aware file list: only files at the project root matter for
+  // detection (elit.config.ts, etc.). The central directory contains every
+  // entry, so we filter to root-level.
+  const rootFiles = entries
+    .filter((e) => {
+      const rel = e.filename.startsWith(stripPrefix)
+        ? e.filename.slice(stripPrefix.length)
+        : e.filename;
+      // Root-level = no '/' in the relative path (after strip prefix).
+      return !rel.includes('/');
+    })
+    .map((e) => {
+      const rel = e.filename.startsWith(stripPrefix)
+        ? e.filename.slice(stripPrefix.length)
+        : e.filename;
+      return rel;
+    });
+
+  // Read root package.json (same logic as extractPackageJsonScripts).
+  const target = `${stripPrefix}package.json`;
+  const entry = entries.find((e) => e.filename === target);
+  if (!entry) return null;
+  let payload: Buffer;
+  try {
+    payload = readEntryPayload(bytes, entry);
+  } catch {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payload.toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  return detectFramework(parsed as Record<string, unknown>, rootFiles);
 }

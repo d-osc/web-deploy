@@ -3,6 +3,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { GitInspectionResult } from '@web-deploy/shared-types';
+import { detectEngine } from './detect-engine.ts';
+import { detectFramework } from './detect-framework.ts';
 
 /**
  * Shallow-clone a public git repo to a temp dir, read its package.json +
@@ -178,11 +180,23 @@ export async function inspectGitRepo(
       packageJson = null;
     }
 
+    // Detect language engine from the file list. detectEngine handles all
+    // supported languages (JS + non-JS) and returns null when no marker
+    // matches — the dashboard falls back to 'node' in that case.
+    const detectedEngine = detectEngine(allFiles);
+
+    // Detect framework from package.json deps + file list (for elit.config.ts).
+    // Only meaningful when engine is JS (node/bun/deno) — non-JS projects
+    // ignore framework entirely.
+    const detectedFramework = detectFramework(packageJson, allFiles);
+
     return {
       files: allFiles,
       packageJson,
       packageJsonPath: packageJson !== null ? './package.json' : null,
       defaultBranch,
+      engine: detectedEngine,
+      framework: detectedFramework,
     };
   } finally {
     // Best-effort cleanup; never let a temp dir leak even on throw.

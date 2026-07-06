@@ -1,4 +1,5 @@
 import type { Engine } from '@web-deploy/shared-types';
+import { installWrapperLines } from './start-wrapper.ts';
 
 /**
  * Universal engine-based Dockerfile. Used when no specific framework is set
@@ -34,111 +35,6 @@ import type { Engine } from '@web-deploy/shared-types';
  * respect PORT=4000 (Express, Fastify, Next prod) cost one extra trivial
  * TCP relay; apps that don't (elit/vite/anything hard-coded) just work.
  */
-
-/**
- * Port-forwarding wrapper script. POSIX-sh compatible so it runs unchanged
- * on alpine (busybox ash) and debian (dash). Logic:
- *
- *   1. Start the user's app in the background (argv passed through).
- *   2. Poll /proc/net/tcp every 1s up to 60s for a LISTEN socket on a port
- *      other than 4000. The first such port is assumed to be the app's
- *      (single-container pod has no other listeners).
- *   3. If no port appears in 60s, exit non-zero — kubelet will restart the
- *      pod and the user will see CrashLoopBackOff in `kubectl get pods`,
- *      pointing at the actual problem (their app didn't bind a port).
- *   4. If the detected port IS 4000, just wait for the app — no forwarding
- *      needed.
- *   5. Otherwise, socat TCP-LISTEN:4000,fork,reuseaddr TCP:127.0.0.1:<port>
- *      and wait for either process to exit. When the app dies, kill socat
- *      and propagate the exit code so kubelet sees the real failure.
- *
- * /proc/net/tcp hex parsing: each listening row's local_address is
- * "HexIP:HexPort" (little-endian IP, big-endian port). We only need the
- * port, which is a 4-hex-digit number in practice (ports > 65535 don't
- * exist). printf '%d' 0x$hex converts to decimal; busybox ash supports
- * this via the `printf` builtin.
- */
-const START_WRAPPER_SCRIPT = `#!/bin/sh
-set -e
-
-# Pass through CMD args as the command to run (e.g. "npm start").
-"$@" &
-APP_PID=$!
-
-# Scan /proc/net/tcp (IPv4) AND /proc/net/tcp6 (IPv6) for LISTEN sockets.
-# Both are required because Node's "localhost" default resolves to ::1 first,
-# so the listener often lands in tcp6 only — scanning just tcp misses it.
-# Sets PORT (decimal) and DEST (127.0.0.1 or [::1]) on hit. Returns 0 on hit,
-# 1 on miss. The destination address matches the address family so socat can
-# reach the listener (TCP:127.0.0.1 cannot connect to ::1 and vice versa).
-scan_listeners() {
-  while read sl local_addr rem st rest; do
-    [ "$st" = "0A" ] || continue
-    hex_port="\${local_addr##*:}"
-    dec=\$(printf '%d' "0x\$hex_port" 2>/dev/null) || continue
-    [ "\$dec" = "4000" ] && continue
-    PORT="\$dec"
-    DEST="\$2"
-    return 0
-  done < "\$1" 2>/dev/null
-  return 1
-}
-
-PORT=""
-DEST=""
-i=0
-while [ "\$i" -lt 60 ]; do
-  if scan_listeners /proc/net/tcp 127.0.0.1 || scan_listeners /proc/net/tcp6 '[::1]'; then
-    break
-  fi
-  i=\$((i + 1))
-  sleep 1
-done
-
-if [ -z "\$PORT" ]; then
-  echo "[start-wrapper] no listening port detected after 60s — exiting"
-  exit 1
-fi
-
-if [ "\$PORT" = "4000" ]; then
-  echo "[start-wrapper] app already on 4000, no forwarding needed"
-  wait \$APP_PID
-  exit \$?
-fi
-
-# socat TCP-LISTEN listens on all IPv4 interfaces by default — k8s probes
-# hit the pod's IPv4 address, so we keep the listener IPv4 regardless of
-# where the app lives. The DEST handles the address-family hop to the app.
-echo "[start-wrapper] forwarding 4000 -> \$DEST:\$PORT"
-socat TCP4-LISTEN:4000,fork,reuseaddr TCP:\$DEST:\$PORT &
-SOCAT_PID=\$!
-
-wait \$APP_PID 2>/dev/null
-EXIT=\$?
-kill \$SOCAT_PID 2>/dev/null || true
-exit \$EXIT
-`;
-
-/**
- * Base64-encoded wrapper script. We embed it in the Dockerfile as a single
- * `echo <b64> | base64 -d >` RUN line so we don't have to escape $, \\n, "
- * across three different Dockerfile string contexts (TS template, Docker
- * shell, ash runtime). base64 is installed on every base image we use
- * (alpine busybox, debian coreutils).
- */
-const START_WRAPPER_B64 = Buffer.from(START_WRAPPER_SCRIPT).toString('base64');
-
-/** Dockerfile lines that install socat + drop the wrapper script in place. */
-function installWrapperLines(engine: Engine): string {
-  const install =
-    engine === 'deno'
-      ? `apt-get update && apt-get install -y --no-install-recommends socat && rm -rf /var/lib/apt/lists/*`
-      : `apk add --no-cache socat`;
-  return [
-    `RUN ${install}`,
-    `RUN echo '${START_WRAPPER_B64}' | base64 -d > /usr/local/bin/start-wrapper.sh && chmod +x /usr/local/bin/start-wrapper.sh`,
-  ].join('\n');
-}
 
 export function autoDockerfile(
   engine: Engine = 'node',
@@ -260,7 +156,7 @@ COPY . .
 ${scriptPatchLines()}
 ${installRunLine('bun')}
 ${buildRunLine('bun')}
-${installWrapperLines('bun')}
+${installWrapperLines('apk')}
 ENV NODE_ENV=production
 ENV PORT=4000
 ${startCmdLines('bun')}
@@ -273,7 +169,7 @@ ${startCmdLines('bun')}
     return `FROM denoland/deno:latest
 WORKDIR /app
 COPY . .
-${installWrapperLines('deno')}
+${installWrapperLines('apt')}
 ENV PORT=4000
 EXPOSE 4000
 CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
@@ -288,7 +184,7 @@ COPY . .
 ${scriptPatchLines()}
 ${installRunLine('npm')}
 ${buildRunLine('npm')}
-${installWrapperLines('node')}
+${installWrapperLines('apk')}
 ENV NODE_ENV=production
 ENV PORT=4000
 ${startCmdLines('npm')}

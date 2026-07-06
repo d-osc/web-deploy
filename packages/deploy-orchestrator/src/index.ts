@@ -37,19 +37,43 @@ function buildAppUrl(host: string): string {
 }
 
 /**
- * Per-framework container port. Only legacy static-output frameworks (static,
- * vite, elit) used port 80 (nginx). Everything else — including the new
- * `auto`/empty framework and the next framework — listens on 4000.
+ * Per-framework container port. Static-output frameworks (static, vite,
+ * elit + the SPA frameworks react/vue/angular/svelte/solid/preact/lit +
+ * Astro's static-output mode) listen on port 80 (nginx). SSR meta-frameworks
+ * (next, nuxt, sveltekit, remix) and backend frameworks (nestjs, express,
+ * fastify, hono, adonis, elysia) listen on 4000 (Node.js runtime via the
+ * universal engine Dockerfile or framework-specific factories).
  *
  * Frameworks not in this map (typos, future additions) fall back to 4000
  * rather than 400-ing, since the universal engine Dockerfile always exposes
  * 4000 and we want unknown frameworks to deploy successfully.
  */
 const FRAMEWORK_PORT: Record<string, number> = {
+  // Legacy + SPA frameworks (nginx on 80).
   static: 80,
   vite: 80,
   elit: 80,
+  react: 80,
+  vue: 80,
+  angular: 80,
+  svelte: 80,
+  solid: 80,
+  preact: 80,
+  lit: 80,
+  // Astro v1 — static output via nginx (same port as SPA).
+  astro: 80,
+  // SSR + backend frameworks (Node.js on 4000).
   next: 4000,
+  nuxt: 4000,
+  sveltekit: 4000,
+  remix: 4000,
+  nestjs: 4000,
+  express: 4000,
+  fastify: 4000,
+  hono: 4000,
+  adonis: 4000,
+  elysia: 4000,
+  // Universal default.
   auto: 4000,
 };
 const DEFAULT_CONTAINER_PORT = 4000;

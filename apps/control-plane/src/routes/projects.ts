@@ -23,7 +23,7 @@ import { deleteJob } from '@web-deploy/k8s-client';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
 import { config } from '../config.ts';
 import { saveZip, deleteZip, readZip } from '../uploads/storage.ts';
-import { findStripPrefix, extractPackageJsonScripts } from '../uploads/zip-scan.ts';
+import { findStripPrefix, extractPackageJsonScripts, detectFrameworkFromZip } from '../uploads/zip-scan.ts';
 import { inspectGitRepo, friendlyGitError } from '../uploads/git-scan.ts';
 import { slugify, uniqueSlug } from '../projects/slug.ts';
 import { ensureProjectDnsRecord, deleteProjectDnsRecord } from '../cloudflare/dns.ts';
@@ -82,8 +82,33 @@ async function backfillScriptsIfMissing(project: Project): Promise<Project> {
   }
 }
 
-const ALLOWED_FRAMEWORKS = ['static', 'next', 'vite', 'elit'];
-const ALLOWED_ENGINES: Engine[] = ['node', 'deno', 'bun'];
+/**
+ * Frameworks the build orchestrator can deploy. Order mirrors detect-
+ * framework.ts SUPPORTED_FRAMEWORKS — 'auto' first, then SSR meta, backend,
+ * SPA, legacy. Kept inline (vs. imported from detect-framework.ts) so a typo
+ * here is caught at compile time rather than via runtime drift.
+ */
+const ALLOWED_FRAMEWORKS = [
+  'auto',
+  // SSR meta-frameworks
+  'next', 'nuxt', 'sveltekit', 'remix', 'astro',
+  // Backend (route to auto.ts but appear in detection + picker)
+  'nestjs', 'express', 'fastify', 'hono', 'adonis', 'elysia',
+  // SPA
+  'react', 'vue', 'angular', 'svelte', 'solid', 'preact', 'lit',
+  // Legacy
+  'elit', 'vite', 'static',
+];
+/**
+ * Engines the dashboard can pick at project-create time. Order matches
+ * detect-engine.ts SUPPORTED_ENGINES — JS first, then non-JS by usage
+ * frequency. Kept inline (vs. imported from detect-engine.ts) so a typo
+ * here is caught at compile time rather than via runtime field-name drift.
+ */
+const ALLOWED_ENGINES: Engine[] = [
+  'node', 'bun', 'deno',
+  'python', 'go', 'ruby', 'php', 'java', 'csharp', 'elixir',
+];
 
 /**
  * Stamp the project-stable URL onto a Project before serializing for API
@@ -465,6 +490,12 @@ export function registerProjectRoutes(api: ServerRouter): void {
       engineRaw && isValidEngine(engineRaw)
         ? (engineRaw as Engine)
         : 'node';
+    // Framework query param — validated against ALLOWED_FRAMEWORKS. Falls
+    // back to auto-detection from the zip's package.json when not provided
+    // or invalid. Auto-detection runs after we read the bytes below.
+    const frameworkRaw = (url.searchParams.get('framework') ?? '').toLowerCase();
+    const frameworkExplicit =
+      frameworkRaw && ALLOWED_FRAMEWORKS.includes(frameworkRaw) ? frameworkRaw : null;
 
     // Read the body — raw-body-patch stashes Buffer on req.rawBody. We
     // don't go through ctx.body because that path tries to JSON.parse and
@@ -498,6 +529,13 @@ export function registerProjectRoutes(api: ServerRouter): void {
     // Returns null when package.json is missing or has no scripts — we just
     // fall back to empty + defaults (startScript='start', buildScript omitted).
     const detectedScripts = extractPackageJsonScripts(bytes, zipStripPrefix) ?? {};
+    // Framework: use explicit ?framework= override when valid, otherwise
+    // auto-detect from package.json. Falls through to 'auto' when neither
+    // produces a value (no package.json, no matching dep).
+    const framework =
+      frameworkExplicit ??
+      detectFrameworkFromZip(bytes, zipStripPrefix) ??
+      'auto';
     const startScriptDefault = detectedScripts.start
       ? 'start'
       : Object.keys(detectedScripts).sort()[0] ?? 'start';
@@ -587,7 +625,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
         projects.map((p) => p.slug).filter(Boolean),
         projectId
       ),
-      framework: 'auto',
+      framework,
       engine,
       sourceKind: 'zip',
       zipUploadedAt: now,

@@ -1,21 +1,35 @@
-import type { Engine } from '@web-deploy/shared-types';
-
 /**
- * Elit Dockerfile. Engine accepted for uniformity but ignored: Elit apps
- * always build via `npx elit build` (node) and serve the resulting static
- * bundle via nginx. No runtime JS engine at serve time.
+ * Elit Dockerfile factory. Engine-aware build via the shared engineBuildStage
+ * helper. Build always produces static output (`/app/dist/`), served by nginx.
+ *
+ * Engine support:
+ *   • node — default. `npm run build` typically wraps `elit build` (npx).
+ *   • bun  — oven/bun:1-alpine. `bun run build` resolves scripts.build from
+ *            package.json (same script the user already has).
+ *   • deno — denoland/deno. `deno task build` runs whatever the project's
+ *            deno.json defines (users who pick deno are expected to write
+ *            their own task that wraps elit's build).
+ *
+ * Runtime is always nginx — Elit apps are static after build.
+ *
+ * The build stage in engineBuildStage runs the user's `build` script via the
+ * engine-appropriate runner; for node that's `npm run build`, for bun it's
+ * `bun run build`, for deno it's `deno task build`. Elit's CLI is invoked
+ * through whichever script the project declares — typically `elit build` or
+ * `npx elit build`. The Dockerfile doesn't care which exact command runs as
+ * long as the result lands in `/app/dist/`.
  */
-export function elitDockerfile(_engine: Engine = 'node'): string {
-  return `FROM node:20-alpine AS build
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --prefer-offline 2>/dev/null || npm install
-COPY . .
-RUN npx elit build
+import type { Engine } from '@web-deploy/shared-types';
+import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-FROM nginx:1.27-alpine
-COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
-`;
+export function elitDockerfile(engine: Engine = 'node'): string {
+  return `${engineBuildStage(engine)}
+
+# Elit outputs to /app/dist. Normalize to /app/_spa-out for the runtime stage.
+RUN if [ -d /app/dist ]; then \\
+      mkdir -p /app/_spa-out && \\
+      cp -r /app/dist/. /app/_spa-out/; \\
+    fi
+
+${nginxServeTail()}`;
 }

@@ -30,21 +30,117 @@ export interface GitInspectionResult {
   packageJsonPath: string | null;
   /** Default branch from `git ls-remote --symref`. Falls back to 'main'. */
   defaultBranch: string;
+  /**
+   * Auto-detected language engine (python/go/ruby/php/java/csharp/elixir) or
+   * one of the JS runtimes (node/bun/deno) — based on which marker file
+   * (package.json / requirements.txt / go.mod / etc.) appears at the repo
+   * root. Null when no marker matches; callers fall back to 'node'.
+   *
+   * The dashboard uses this to pre-select the language in the create-project
+   * form. Server-side detection uses the same logic as zip uploads (see
+   * detect-engine.ts) so both flows agree.
+   */
+  engine?: Engine | null;
+  /**
+   * Auto-detected framework (next/nuxt/sveltekit/react/vue/angular/svelte/
+   * solid/nestjs/express/fastify/hono/adonis/elysia/elit/remix). Null when
+   * no framework matches (caller falls back to 'auto'). For non-JS engines
+   * this is always null — framework concept is JS-only.
+   *
+   * Drives Dockerfile selection at build time + informational display in
+   * the dashboard. See detect-framework.ts for the priority-ordered
+   * detection rules (SSR meta-frameworks checked before their underlying
+   * view libraries — Next.js depends on React, but should detect as Next).
+   */
+  framework?: Framework | null;
 }
 
 /**
- * JS/TS runtime engine used to run the project's build + start commands.
- * Pure-static frameworks (static, vite, elit) ignore this — their build uses
- * npm and the runtime is always nginx. Only `next` (and future runtime
- * frameworks) branches on engine:
+ * Language runtime engine. Drives the build orchestrator's Dockerfile
+ * selection: each value maps to a hand-written Dockerfile factory in
+ * `packages/build-orchestrator/src/frameworks/` that knows how to install
+ * deps, build (if compiled), and start the app for that language.
  *
+ * JS runtimes (existing):
  *   node — npm ci / npm run build / npm start
  *   bun  — bun install --frozen-lockfile / bun run build / bun run start
  *   deno — deno task build / deno task start (expects deno.json scripts)
  *
- * Defaults to `node` when absent (back-compat for legacy projects).
+ * Non-JS languages (new):
+ *   python — pip install -r requirements.txt; runs gunicorn/uvicorn/python main
+ *   go     — go build; runs the compiled binary
+ *   ruby   — bundle install; runs rails/rackup/ruby app
+ *   php    — composer install; runs apache (php:8-apache base)
+ *   java   — mvn/gradle package; runs java -jar on JRE
+ *   csharp — dotnet publish; runs on aspnet runtime
+ *   elixir — mix deps.get + compile; runs mix phx.server / mix run
+ *
+ * Defaults to `node` when absent (back-compat for legacy projects created
+ * before this field shipped, and for any new project where the dashboard
+ * leaves the language picker on "JavaScript / TypeScript").
  */
-export type Engine = 'node' | 'deno' | 'bun';
+export type Engine =
+  | 'node'
+  | 'deno'
+  | 'bun'
+  | 'python'
+  | 'go'
+  | 'ruby'
+  | 'php'
+  | 'java'
+  | 'csharp'
+  | 'elixir';
+
+/**
+ * Node.js-compatible framework label. Drives Dockerfile selection at build
+ * time (via the framework registry in packages/build-orchestrator/src/
+ * frameworks/index.ts) and is informational for the dashboard's create-form
+ * (auto-detected from package.json deps).
+ *
+ * Categories (deployment-shape, not strict JS-vs-TS):
+ *
+ *   • Universal default — 'auto' routes through the engine-based factory
+ *     (auto.ts for JS, per-language factory for non-JS). Backend frameworks
+ *     that work via `npm start` (NestJS, Express, Fastify, Hono, AdonisJS,
+ *     Elysia, Remix) route to 'auto' too — the framework label is purely
+ *     informational in that case.
+ *
+ *   • SPA frameworks — 'react', 'vue', 'angular', 'svelte', 'solid',
+ *     'preact', 'lit'. These produce a static build directory (dist/ or
+ *     build/) and need nginx serving, NOT a Node.js runtime. Each has its
+ *     own multi-stage Dockerfile factory in build-orchestrator/src/frameworks/.
+ *
+ *   • SSR meta-frameworks — 'next', 'nuxt', 'sveltekit', 'remix', 'astro'.
+ *     These need a Node.js runtime to render pages on the server. Each has
+ *     its own single-stage or multi-stage Dockerfile. ('astro' is SSR-capable
+ *     via @astrojs/node, but v1 deploys its static output via nginx — same
+ *     as SPA. Detection still groups it with SSR meta-frameworks because
+ *     Astro projects commonly bundle React/Vue/Svelte integrations and must
+ *     be checked before those leaf rules.)
+ *
+ *   • Legacy named frameworks — 'static', 'vite', 'elit'. Back-compat
+ *     with projects created before framework detection shipped. 'vite' is
+ *     now subsumed by 'react'/'vue'/'svelte'/'solid' detection (all four
+ *     use Vite under the hood); 'static' remains for raw-HTML projects;
+ *     'elit' is the Elit framework's specialized Dockerfile.
+ *
+ *   • Backend frameworks — 'nestjs', 'express', 'fastify', 'hono',
+ *     'adonis', 'elysia'. Informational only — all route to 'auto' for
+ *     Dockerfile purposes (their npm scripts handle build + start). Listed
+ *     in the type + SUPPORTED_FRAMEWORKS so the dashboard can show
+ *     "NestJS detected" etc.
+ */
+export type Framework =
+  | 'auto'
+  // Legacy named frameworks
+  | 'static' | 'vite' | 'elit' | 'next'
+  // SPA frameworks (static output, multi-stage → nginx)
+  | 'react' | 'vue' | 'angular' | 'svelte' | 'solid'
+  | 'preact' | 'lit'
+  // SSR meta-frameworks (Node.js runtime)
+  | 'nuxt' | 'sveltekit' | 'remix' | 'astro'
+  // Backend frameworks (informational — route to auto.ts)
+  | 'nestjs' | 'express' | 'fastify' | 'hono' | 'adonis' | 'elysia';
 
 /**
  * Where a project's source code comes from.
@@ -437,6 +533,20 @@ export interface HealthResponse {
 export interface PublicConfigResponse {
   oauthProviders: OAuthProvider[];
   dashboardUrl: string;
+  /**
+   * Engines the build orchestrator can deploy. Drives the dashboard's
+   * language picker — anything not in this list is rejected at the project-
+   * create step. Order matches the priority in detect-engine.ts (JS first,
+   * then non-JS by usage frequency).
+   */
+  supportedEngines?: Engine[];
+  /**
+   * Frameworks the build orchestrator recognizes for JS/TS projects. Drives
+   * the dashboard's framework picker. Order: 'auto' first, then by detection
+   * priority (SSR meta → backend → SPA → legacy). Frameworks absent from
+   * this list are rejected at project-create.
+   */
+  supportedFrameworks?: Framework[];
 }
 
 export interface LoginRequest {

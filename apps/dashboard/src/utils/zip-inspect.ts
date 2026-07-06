@@ -1,4 +1,4 @@
-import type { Engine } from '@web-deploy/shared-types';
+import type { Engine, Framework } from '@web-deploy/shared-types';
 
 /**
  * Minimal client-side zip inspector. Used by the Manual upload tab on the
@@ -183,16 +183,27 @@ export async function inspectZip(
 /**
  * Detect the engine from signals in the zip. Resolution order:
  *
+ * JS runtimes (highest priority — package.json beats composer.json when a
+ * PHP project vendors JS assets, etc.):
  *   1. `packageJson.packageManager` (npm/yarn/pnpm → node, bun → bun, deno → deno)
  *   2. `packageJson.engines.deno` presence → deno
  *   3. `bun.lockb` or `bun.lock` anywhere → bun
  *   4. `deno.json` or `deno.jsonc` anywhere → deno
- *   5. fallback → 'node'
+ *   5. package.json present → node
  *
- * Lockfile presence wins over packageJson for bun/deno because users may
- * leave a stale `packageManager` field — but a fresh lockfile is a strong
- * current signal. We check packageManager first because it's the explicit
- * corepack-style declaration.
+ * Non-JS languages (checked only when no JS marker matched):
+ *   6. requirements.txt / pyproject.toml / Pipfile → python
+ *   7. Gemfile → ruby
+ *   8. composer.json → php
+ *   9. mix.exs → elixir
+ *  10. go.mod → go
+ *  11. pom.xml / build.gradle[.kts] → java
+ *  12. *.csproj / *.sln / *.fsproj → csharp
+ *
+ *  13. fallback → 'node'
+ *
+ * Marker priority mirrors detect-engine.ts on the server so both paths
+ * agree on which engine is selected when several markers are present.
  */
 export function detectEngine(
   packageJson: Record<string, unknown> | null,
@@ -218,23 +229,129 @@ export function detectEngine(
     }
   }
 
+  // Helper: does any path's basename equal `name`? Root-level OR any depth
+  // — matches the server-side detect-engine.ts behavior.
+  const hasFile = (name: string): boolean =>
+    files.some((f) => f === name || f.endsWith('/' + name));
+
   // (3) bun lockfile presence.
-  const hasBunLock = files.some(
-    (f) => f === 'bun.lockb' || f === 'bun.lock' || f.endsWith('/bun.lockb') || f.endsWith('/bun.lock')
-  );
-  if (hasBunLock) return 'bun';
+  if (hasFile('bun.lockb') || hasFile('bun.lock')) return 'bun';
 
   // (4) deno config presence.
-  const hasDenoConfig = files.some(
-    (f) =>
-      f === 'deno.json' ||
-      f === 'deno.jsonc' ||
-      f.endsWith('/deno.json') ||
-      f.endsWith('/deno.jsonc')
-  );
-  if (hasDenoConfig) return 'deno';
+  if (hasFile('deno.json') || hasFile('deno.jsonc')) return 'deno';
 
-  // (5) Default — node is the safest bet because every JS runtime can run
+  // (5) package.json present (but no specific JS-runtime signal) → node.
+  if (packageJson !== null) return 'node';
+
+  // (6)-(11) Non-JS languages. Order mirrors server-side detect-engine.ts.
+  if (hasFile('requirements.txt') || hasFile('pyproject.toml') || hasFile('Pipfile')) {
+    return 'python';
+  }
+  if (hasFile('Gemfile') || hasFile('Gemfile.lock')) return 'ruby';
+  if (hasFile('composer.json')) return 'php';
+  if (hasFile('mix.exs')) return 'elixir';
+  if (hasFile('go.mod')) return 'go';
+  if (hasFile('pom.xml') || hasFile('build.gradle') || hasFile('build.gradle.kts')) {
+    return 'java';
+  }
+
+  // (12) .NET — match by extension (any *.csproj/*.sln/*.fsproj name).
+  const hasDotnet = files.some((f) => {
+    const base = f.split('/').pop() ?? f;
+    return base.endsWith('.csproj') || base.endsWith('.sln') || base.endsWith('.fsproj');
+  });
+  if (hasDotnet) return 'csharp';
+
+  // (13) Default — node is the safest bet because every JS runtime can run
   // an npm-style project, and our universal Dockerfile assumes node semantics.
   return 'node';
+}
+
+/**
+ * Detect the most-likely framework from a parsed package.json + file list.
+ * Mirrors server-side detect-framework.ts so the dashboard's pre-fill agrees
+ * with what the server will compute on submit. Returns null when no rule
+ * matches (caller falls back to 'auto' for the framework picker).
+ *
+ * Priority: SSR meta-frameworks (next/nuxt/sveltekit/remix) BEFORE their
+ * underlying view libraries (Next deps include react, but should detect as
+ * 'next' not 'react'). Then backend frameworks (informational; route to
+ * auto.ts but show the name). Then Elit (dep OR elit.config.ts file). Then
+ * SPA leaf view libraries.
+ *
+ * Only meaningful for JS engines (node/bun/deno). Non-JS engines ignore
+ * framework entirely — per-language Dockerfile factories don't read it.
+ */
+type FrameworkPkg = {
+  dependencies?: Record<string, unknown>;
+  devDependencies?: Record<string, unknown>;
+  peerDependencies?: Record<string, unknown>;
+} | null;
+
+function hasFrameworkDep(pkg: FrameworkPkg, name: string): boolean {
+  if (!pkg) return false;
+  return (
+    (pkg.dependencies?.[name] !== undefined) ||
+    (pkg.devDependencies?.[name] !== undefined) ||
+    (pkg.peerDependencies?.[name] !== undefined)
+  );
+}
+
+const FRAMEWORK_RULES: ReadonlyArray<{
+  framework: Framework;
+  match: (pkg: FrameworkPkg, files: string[]) => boolean;
+}> = [
+  // SSR meta-frameworks first (they all depend on a view lib that would
+  // otherwise falsely match later rules).
+  { framework: 'next',      match: (p) => hasFrameworkDep(p, 'next') },
+  { framework: 'nuxt',      match: (p) => hasFrameworkDep(p, 'nuxt') },
+  { framework: 'sveltekit', match: (p) => hasFrameworkDep(p, '@sveltejs/kit') },
+  {
+    framework: 'remix',
+    match: (p) =>
+      hasFrameworkDep(p, '@remix-run/dev') || hasFrameworkDep(p, '@remix-run/node'),
+  },
+  // Astro — meta-framework that bundles React/Vue/Svelte integrations;
+  // check before SPA leaf libs so e.g. @astrojs/react projects detect as
+  // 'astro', not 'react'.
+  { framework: 'astro',     match: (p) => hasFrameworkDep(p, 'astro') },
+  // Backend frameworks (informational — all route to auto.ts on the server).
+  { framework: 'nestjs',  match: (p) => hasFrameworkDep(p, '@nestjs/core') },
+  { framework: 'adonis',  match: (p) => hasFrameworkDep(p, '@adonisjs/core') },
+  { framework: 'elysia',  match: (p) => hasFrameworkDep(p, 'elysia') },
+  { framework: 'fastify', match: (p) => hasFrameworkDep(p, 'fastify') },
+  { framework: 'hono',    match: (p) => hasFrameworkDep(p, 'hono') },
+  { framework: 'express', match: (p) => hasFrameworkDep(p, 'express') },
+  // Elit — dep OR elit.config.{ts,js} file presence.
+  {
+    framework: 'elit',
+    match: (p, f) =>
+      hasFrameworkDep(p, 'elit') ||
+      f.some((x) => x === 'elit.config.ts' || x === 'elit.config.js'),
+  },
+  // SPA leaf view libraries — checked after SSR variants so e.g. a Next.js
+  // project (depends on react) detects as 'next', not 'react'.
+  { framework: 'solid',   match: (p) => hasFrameworkDep(p, 'solid-js') },
+  { framework: 'angular', match: (p) => hasFrameworkDep(p, '@angular/core') },
+  { framework: 'svelte',  match: (p) => hasFrameworkDep(p, 'svelte') },
+  { framework: 'vue',     match: (p) => hasFrameworkDep(p, 'vue') },
+  {
+    framework: 'react',
+    match: (p) => hasFrameworkDep(p, 'react') && hasFrameworkDep(p, 'react-dom'),
+  },
+  // Preact — after react so canonical react projects win on the react rule.
+  // Pure preact (no react-dom) falls through to this rule.
+  { framework: 'preact',  match: (p) => hasFrameworkDep(p, 'preact') },
+  // Lit — web components library, standalone (no rule conflicts).
+  { framework: 'lit',     match: (p) => hasFrameworkDep(p, 'lit') },
+];
+
+export function detectFramework(
+  pkg: FrameworkPkg,
+  files: string[]
+): Framework | null {
+  for (const rule of FRAMEWORK_RULES) {
+    if (rule.match(pkg, files)) return rule.framework;
+  }
+  return null;
 }

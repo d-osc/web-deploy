@@ -262,10 +262,11 @@ export const api = {
   createProject: (data: {
     name: string;
     /**
-     * Optional framework hint. Omit (or pass undefined) for new projects —
-     * the server defaults to 'auto' which routes through the universal
-     * engine-based Dockerfile. The dropdown is gone from the create UI;
-     * this field exists in the type for the Settings page and back-compat.
+     * Optional framework hint. When omitted, server auto-detects from
+     * package.json (zip path) or defaults to 'auto' (git path). Explicit
+     * values let the user override detection — e.g. deploying a Next.js
+     * project as 'static' for static-export, or pinning a detected-as-next
+     * project that the user wants to run via the universal engine Dockerfile.
      */
     framework?: string;
     engine?: Engine;
@@ -309,6 +310,12 @@ export const api = {
     data: {
       name: string;
       engine: Engine;
+      /**
+       * Optional framework hint. When omitted, the server auto-detects via
+       * detectFrameworkFromZip(bytes, stripPrefix). Pass an explicit value
+       * to override detection — same semantic as createProject.framework.
+       */
+      framework?: string;
       installScript?: string;
       buildScript?: string;
       startScript?: string;
@@ -320,6 +327,7 @@ export const api = {
       name: data.name,
       engine: data.engine,
     });
+    if (data.framework !== undefined) params.set('framework', data.framework);
     if (data.installScript !== undefined) params.set('installScript', data.installScript);
     if (data.buildScript !== undefined) params.set('buildScript', data.buildScript);
     if (data.startScript !== undefined) params.set('startScript', data.startScript);
