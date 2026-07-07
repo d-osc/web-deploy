@@ -35,8 +35,17 @@
  */
 
 import { inflateRawSync } from 'node:zlib';
-import type { Framework } from '@web-deploy/shared-types';
-import { detectFramework } from './detect-framework.ts';
+import type { Engine, Framework } from '@web-deploy/shared-types';
+import {
+  detectFramework,
+  parsePythonDeps,
+  parseGoDeps,
+  parseJavaDeps,
+  parseRubyDeps,
+  parseElixirDeps,
+  parseCsharpDeps,
+} from './detect-framework.ts';
+import { detectEngineVersion } from './detect-engine-version.ts';
 
 const EOCD_SIGNATURE = 0x06054b50; // PK\x05\x06
 const CD_SIGNATURE = 0x02014b50; // PK\x01\x02
@@ -300,17 +309,24 @@ export function extractPackageJsonScripts(
 }
 
 /**
- * Detect the framework (next/nuxt/react/vue/.../auto) from a zip by reading
- * the root package.json + scanning the file list. Mirrors extractPackage-
- * JsonScripts in shape — same zip, same stripPrefix, same entry lookup.
+ * Detect the framework (next/nuxt/react/vue/.../auto, plus PHP/Python/Go/
+ * Java/Ruby/Elixir/C# frameworks) from a zip by reading the root package.json
+ * + composer.json + per-language manifests (requirements.txt, go.mod, pom.xml,
+ * Gemfile, mix.exs, *.csproj, …) + scanning the file list. Mirrors
+ * extractPackageJsonScripts in shape — same zip, same stripPrefix, same
+ * entry lookup.
  *
  * Used by the upload-zip route to auto-stamp Project.framework when the
  * client doesn't pass an explicit ?framework= query param. Returns null
- * when package.json is missing or unparseable, OR when no detection rule
+ * when none of the manifests yields a detection, OR when no detection rule
  * matches — caller falls back to 'auto' in either case.
  *
- * The file list (used for elit.config.ts detection) comes from the central
- * directory's filenames — no decompression needed for that part.
+ * The file list (used for elit.config.ts + WordPress/Drupal/Joomla markers)
+ * comes from the central directory's filenames — no decompression needed
+ * for that part. We pass ALL files relative to the strip prefix (not just
+ * root-level) because PHP markers can be nested (e.g. core/lib/Drupal.php
+ * for Drupal 8+, includes/bootstrap.inc for Drupal 7). JS rules use exact
+ * string match so passing nested paths doesn't change their behavior.
  */
 export function detectFrameworkFromZip(
   bytes: Buffer,
@@ -322,25 +338,180 @@ export function detectFrameworkFromZip(
   } catch {
     return null;
   }
-  // Strip-prefix-aware file list: only files at the project root matter for
-  // detection (elit.config.ts, etc.). The central directory contains every
-  // entry, so we filter to root-level.
-  const rootFiles = entries
-    .filter((e) => {
-      const rel = e.filename.startsWith(stripPrefix)
+  // Build file list relative to the strip prefix. Unlike JS-only detection,
+  // PHP file markers can be nested (wp-includes/version.php,
+  // core/lib/Drupal.php) so we keep every file, not just root-level ones.
+  // JS detection rules use exact-string match, so nested paths don't
+  // falsely trigger them.
+  const relFiles = entries
+    .map((e) =>
+      e.filename.startsWith(stripPrefix)
         ? e.filename.slice(stripPrefix.length)
-        : e.filename;
-      // Root-level = no '/' in the relative path (after strip prefix).
-      return !rel.includes('/');
-    })
-    .map((e) => {
-      const rel = e.filename.startsWith(stripPrefix)
-        ? e.filename.slice(stripPrefix.length)
-        : e.filename;
-      return rel;
-    });
+        : e.filename
+    )
+    // Drop directory entries (trailing '/') — they aren't files and would
+    // pollute the file list with non-existent paths in detection rules.
+    .filter((rel) => !rel.endsWith('/'));
 
-  // Read root package.json (same logic as extractPackageJsonScripts).
+  /**
+   * Helper: read a root-level text file from the zip, or null if missing.
+   * Reused for every text-format manifest (composer.json's JSON.parse path
+   * is handled separately since it's not text-but-parsed-by-regex).
+   */
+  function readRootText(relName: string): string | null {
+    const target = `${stripPrefix}${relName}`;
+    const entry = entries.find((e) => e.filename === target);
+    if (!entry) return null;
+    try {
+      return readEntryPayload(bytes, entry).toString('utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Helper: find + read the FIRST root-level file whose name matches a
+   * predicate. Used for *.csproj (name varies per project — MyApp.csproj,
+   * Company.Product.csproj, etc.).
+   */
+  function readRootMatching(predicate: (relName: string) => boolean): string | null {
+    for (const entry of entries) {
+      if (!entry.filename.startsWith(stripPrefix)) continue;
+      const rel = entry.filename.slice(stripPrefix.length);
+      if (rel.endsWith('/') || rel.includes('/')) continue; // root level only
+      if (predicate(rel)) {
+        try {
+          return readEntryPayload(bytes, entry).toString('utf8');
+        } catch {
+          // fall through to next match
+        }
+      }
+    }
+    return null;
+  }
+
+  // Read root package.json (may be absent for non-JS projects — that's fine,
+  // detectFramework tolerates a null pkg arg).
+  let pkg: Record<string, unknown> | null = null;
+  const pkgTarget = `${stripPrefix}package.json`;
+  const pkgEntry = entries.find((e) => e.filename === pkgTarget);
+  if (pkgEntry) {
+    try {
+      const pkgPayload = readEntryPayload(bytes, pkgEntry);
+      const parsed = JSON.parse(pkgPayload.toString('utf8'));
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        pkg = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Unparseable package.json — fall through to null; detectFramework
+      // handles a null pkg arg gracefully.
+    }
+  }
+
+  // Read root composer.json (may be absent for non-PHP projects — also fine).
+  // Explicit null-vs-undefined distinction matters to detectFramework:
+  //   undefined = "caller didn't look, skip PHP rules"
+  //   null      = "looked; no composer.json in this project"
+  // We pass null so PHP file-marker rules (wp-config.php etc.) still fire
+  // for projects that ship no composer.json.
+  let composerPkg: { require?: Record<string, unknown> } | null = null;
+  const composerTarget = `${stripPrefix}composer.json`;
+  const composerEntry = entries.find((e) => e.filename === composerTarget);
+  if (composerEntry) {
+    try {
+      const composerPayload = readEntryPayload(bytes, composerEntry);
+      const parsed = JSON.parse(composerPayload.toString('utf8'));
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        composerPkg = parsed as { require?: Record<string, unknown> };
+      }
+    } catch {
+      // Unparseable composer.json — fall through to null.
+    }
+  }
+
+  // Read Python manifests (requirements.txt + pyproject.toml). Both text
+  // format — no JSON.parse, just utf8 string. Either may be absent
+  // (non-Python projects). parsePythonDeps tolerates null inputs.
+  const requirementsTxt = readRootText('requirements.txt');
+  const pyprojectToml = readRootText('pyproject.toml');
+  const pythonDeps = parsePythonDeps(requirementsTxt, pyprojectToml);
+
+  // Read Go manifest (go.mod). Single text file at root.
+  const goDeps = parseGoDeps(readRootText('go.mod'));
+
+  // Read Java manifests (pom.xml + build.gradle[.kts]). Both text format.
+  // Either may be present (Maven projects have pom.xml, Gradle have
+  // build.gradle). parseJavaDeps merges both into one set.
+  const pomXml = readRootText('pom.xml');
+  // build.gradle and build.gradle.kts — same parser handles both (the
+  // groupId regex matches Groovy DSL strings; Kotlin DSL is captured by the
+  // `group = "..."` regex). Pick whichever exists.
+  const buildGradle = readRootText('build.gradle') ?? readRootText('build.gradle.kts');
+  const javaDeps = parseJavaDeps(pomXml, buildGradle);
+
+  // Read Ruby manifest (Gemfile). Single text file at root.
+  const rubyDeps = parseRubyDeps(readRootText('Gemfile'));
+
+  // Read Elixir manifest (mix.exs). Single text file at root.
+  const elixirDeps = parseElixirDeps(readRootText('mix.exs'));
+
+  // Read C# manifest (*.csproj). Name varies per project, so glob-find the
+  // first root-level .csproj entry. Multiple .csproj files (rare for web
+  // apps — usually one solution with one main project) — we read only the
+  // first; detection looks at PackageReference across the whole file.
+  const csproj = readRootMatching((rel) => rel.endsWith('.csproj'));
+  const csharpDeps = parseCsharpDeps(csproj);
+
+  // If we found nothing to detect from, bail early so we don't pass empty
+  // inputs to detectFramework (which would iterate rules uselessly). The
+  // .size === 0 checks cover the "no manifests for this language" cases.
+  if (
+    pkg === null &&
+    composerPkg === null &&
+    pythonDeps.size === 0 &&
+    goDeps.size === 0 &&
+    javaDeps.size === 0 &&
+    rubyDeps.size === 0 &&
+    elixirDeps.size === 0 &&
+    csharpDeps.size === 0
+  ) {
+    return null;
+  }
+
+  return detectFramework(pkg, relFiles, {
+    composer: composerPkg,
+    python: pythonDeps,
+    go: goDeps,
+    java: javaDeps,
+    ruby: rubyDeps,
+    elixir: elixirDeps,
+    csharp: csharpDeps,
+  });
+}
+
+/**
+ * Detect the engine version (e.g. '22' for node when package.json's
+ * `engines.node` is `">=22"`) from a zip's root package.json. Same shape
+ * as detectFrameworkFromZip — same zip, same stripPrefix, same entry
+ * lookup, different result type.
+ *
+ * Used by the upload-zip route to auto-stamp Project.engineVersion when
+ * the client doesn't pass an explicit ?engineVersion= query param. Returns
+ * null when package.json is missing/unparseable, the engine isn't 'node'
+ * (v1 only detects node versions), or the constraint doesn't resolve to
+ * a curated major. Caller falls back to DEFAULT_ENGINE_VERSION[engine].
+ */
+export function detectEngineVersionFromZip(
+  bytes: Buffer,
+  stripPrefix: string,
+  engine: Engine
+): string | null {
+  let entries: CdEntry[];
+  try {
+    entries = readCentralDirectory(bytes);
+  } catch {
+    return null;
+  }
   const target = `${stripPrefix}package.json`;
   const entry = entries.find((e) => e.filename === target);
   if (!entry) return null;
@@ -359,5 +530,5 @@ export function detectFrameworkFromZip(
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return null;
   }
-  return detectFramework(parsed as Record<string, unknown>, rootFiles);
+  return detectEngineVersion(engine, parsed as Record<string, unknown>);
 }

@@ -163,6 +163,12 @@ export interface TriggerBuildInput {
    */
   engine?: Engine;
   /**
+   * Engine version ('22', '1', '3.12', etc.). Threads through to startBuild
+   * for image-tag substitution. Optional — factory falls back to
+   * `DEFAULT_ENGINE_VERSION[engine]` when undefined (legacy projects).
+   */
+  engineVersion?: string;
+  /**
    * Source kind — git or zip. Defaults to 'git' for back-compat. When 'zip',
    * the input.gitSource field is ignored and the kaniko init container
    * fetches the project's zip from the control plane's HTTP endpoint.
@@ -224,6 +230,7 @@ export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
     projectId: input.projectId,
     framework: input.framework,
     engine: input.engine,
+    engineVersion: input.engineVersion,
     sourceKind,
     // git source passes through unchanged; zip source ignores these fields
     // (build-orchestrator branches on sourceKind before reading them).
@@ -855,6 +862,11 @@ export interface TriggerPreviewBuildInput {
   triggeredBy?: string;
   framework: string;
   engine?: Engine;
+  /**
+   * Engine version — threads through to startBuild for image-tag substitution.
+   * Optional for back-compat; falls back to DEFAULT_ENGINE_VERSION[engine].
+   */
+  engineVersion?: string;
   gitSource: { provider: GitProvider; repo: string; branch: string };
   gitSha: string;
   prNumber: number;
@@ -884,6 +896,7 @@ export async function triggerPreviewBuild(
     triggeredBy: input.triggeredBy,
     framework: input.framework,
     engine: input.engine,
+    engineVersion: input.engineVersion,
     gitSource: input.gitSource,
     gitSha: input.gitSha,
     preview,

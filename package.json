@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "elit dev",
+    "dev": "node scripts/dev.mjs",
     "build": "elit build",
     "build-preview": "elit build-preview",
     "preview": "elit preview",

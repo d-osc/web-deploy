@@ -24,9 +24,12 @@
 # 3. Back in CF dashboard → tunnel → Public Hostname tab → add rules:
 #
 #      dashboard.example.com  → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
+#      harbor.example.com     → http://harbor-core.harbor.svc.cluster.local:80
 #      *.apps.example.com     → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80
 #
 #    CF auto-creates the DNS CNAMEs pointing at <tunnel-id>.cfargotunnel.com.
+#    Harbor points at its own Service (not ingress-nginx) because Harbor is
+#    in a separate namespace and isn't wired through the nginx ingress.
 #    Wildcard rule MUST be last — cloudflared matches top-to-bottom.
 #
 # 4. SSL/TLS mode in CF dashboard → "Flexible" (CF→origin over HTTP).

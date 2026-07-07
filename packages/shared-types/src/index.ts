@@ -42,6 +42,15 @@ export interface GitInspectionResult {
    */
   engine?: Engine | null;
   /**
+   * Auto-detected engine version (e.g. '22' for Node when package.json's
+   * `engines.node` declares `">=22"`). Null when no constraint was detected
+   * or the detected major isn't in the curated `ENGINE_VERSIONS[engine]`
+   * allowlist. The dashboard's project-create page uses this to pre-select
+   * the version dropdown; server persists `DEFAULT_ENGINE_VERSION[engine]`
+   * when this is null.
+   */
+  engineVersion?: string | null;
+  /**
    * Auto-detected framework (next/nuxt/sveltekit/react/vue/angular/svelte/
    * solid/nestjs/express/fastify/hono/adonis/elysia/elit/remix). Null when
    * no framework matches (caller falls back to 'auto'). For non-JS engines
@@ -92,6 +101,67 @@ export type Engine =
   | 'elixir';
 
 /**
+ * Curated engine version allowlist. The dashboard's version dropdown renders
+ * `ENGINE_VERSIONS[selectedEngine]`; the build orchestrator's framework
+ * factories substitute the chosen version into their `FROM` image tag.
+ * Validation on POST/PATCH rejects any version not in this map — guards
+ * against typos AND Docker-image-tag injection (free-text would let users
+ * sneak in `;rm -rf` style payloads via an unpinned image tag).
+ *
+ * Versions are conservative: current LTS, previous LTS, newest current for
+ * fast-moving users. Bumping or adding versions is a deliberate schema
+ * change (existing projects pinned to a removed version would break).
+ *
+ * Updated July 2026 against each upstream's release schedule.
+ */
+export const ENGINE_VERSIONS: Readonly<Record<Engine, readonly string[]>> = {
+  // LTS 20 (maintenance), LTS 22 (active), LTS 24 (newest).
+  node: ['20', '22', '24'],
+  // Bun 1.x is the only major series; 2.0 not out yet.
+  bun: ['1'],
+  // Deno 2.x current. `latest` for users who want rolling releases.
+  deno: ['2', 'latest'],
+  // 3.11 still supported, 3.12 default, 3.13 newest.
+  python: ['3.11', '3.12', '3.13'],
+  // 1.22 (old stable), 1.23 (default), 1.24 (newest).
+  go: ['1.22', '1.23', '1.24'],
+  // 3.3 default, 3.4 newest.
+  ruby: ['3.3', '3.4'],
+  // 8.2 EOL Dec 2026, 8.3 default, 8.4 newest.
+  php: ['8.2', '8.3', '8.4'],
+  // Java 21 LTS only — Java 25 LTS just shipped, will add once widely adopted.
+  java: ['21'],
+  // .NET 8 LTS only — .NET 10 LTS not yet at GA when this list was updated.
+  csharp: ['8.0'],
+  // 1.16 (older), 1.17 (default).
+  elixir: ['1.16', '1.17'],
+};
+
+/**
+ * Default version per engine. Used by:
+ *   • build-orchestrator factories — when a caller omits `version`, this is
+ *     what gets baked into the FROM line. Keeps legacy projects (created
+ *     before engine-version selection shipped) deployable without an
+ *     `engineVersion` field — they fall through to this default.
+ *   • dashboard's project-create page — initial value of the version
+ *     dropdown before detection runs.
+ *   • server-side validation — when `engineVersion` is omitted on POST, we
+ *     persist this default rather than leaving the field undefined.
+ */
+export const DEFAULT_ENGINE_VERSION: Readonly<Record<Engine, string>> = {
+  node: '22',
+  bun: '1',
+  deno: '2',
+  python: '3.12',
+  go: '1.23',
+  ruby: '3.3',
+  php: '8.3',
+  java: '21',
+  csharp: '8.0',
+  elixir: '1.17',
+};
+
+/**
  * Node.js-compatible framework label. Drives Dockerfile selection at build
  * time (via the framework registry in packages/build-orchestrator/src/
  * frameworks/index.ts) and is informational for the dashboard's create-form
@@ -129,6 +199,47 @@ export type Engine =
  *     Dockerfile purposes (their npm scripts handle build + start). Listed
  *     in the type + SUPPORTED_FRAMEWORKS so the dashboard can show
  *     "NestJS detected" etc.
+ *
+ *   • PHP frameworks — 'laravel', 'symfony', 'codeigniter', ..., 'joomla'
+ *     (24 total). Informational — all route to 'php.ts' for Dockerfile
+ *     purposes (one Dockerfile handles all PHP frameworks via Apache +
+ *     mod_rewrite + auto-detected docroot). Detection reads composer.json's
+ *     `require` + file markers (wp-config.php, etc.).
+ *
+ *   • Python frameworks — 'fastapi', 'django', 'flask', 'starlette',
+ *     'sanic', 'falcon', 'litestar', 'quart', 'pyramid', 'bottle'.
+ *     Informational — all route to 'python.ts' which auto-detects the right
+ *     entrypoint via its CMD chain (gunicorn WSGI for Flask/Django/Pyramid,
+ *     uvicorn ASGI for FastAPI/Starlette/Litestar/Quart/Sanic, fallback
+ *     for Bottle/Falcon). Detection reads dep names from requirements.txt
+ *     and pyproject.toml.
+ *
+ *   • Go frameworks — 'gin', 'echo', 'fiber', 'chi', 'gorilla', 'beego',
+ *     'buffalo', 'revel', 'goa', 'huma'. Informational — all route to
+ *     'go.ts' which compiles the binary via `go build`. Detection keys off
+ *     module paths in go.mod's `require` block (e.g. github.com/gin-gonic/gin).
+ *
+ *   • Java frameworks — 'spring', 'quarkus', 'micronaut', 'dropwizard',
+ *     'vertx', 'play', 'javalin', 'struts', 'grails', 'helidon'.
+ *     Informational — all route to 'java.ts' which packages via Maven or
+ *     Gradle. Detection keys off Maven groupIds in pom.xml `<dependency>`
+ *     blocks + Gradle `implementation 'group:...'` lines.
+ *
+ *   • Ruby frameworks — 'rails', 'sinatra', 'hanami', 'roda', 'padrino',
+ *     'grape', 'camping'. Informational — all route to 'ruby.ts' which
+ *     runs bundle install + the framework's default server. Detection keys
+ *     off gem names in Gemfile (`gem 'rails', '~> 7.0'`).
+ *
+ *   • Elixir frameworks — 'phoenix', 'plug', 'surface', 'ash'.
+ *     Informational — all route to 'elixir.ts' which runs mix deps.get +
+ *     compile + phx.server. Detection keys off atom names in mix.exs's
+ *     `defp deps do [{:phoenix, "~> 1.7"}, ...] end` block.
+ *
+ *   • C# / .NET frameworks — 'aspnet', 'blazor', 'signalr', 'orleans',
+ *     'nancy', 'masstransit', 'umbraco', 'grpc'. Informational — all route
+ *     to 'csharp.ts' which runs dotnet publish. Detection keys off
+ *     PackageReference Include values in *.csproj (e.g.
+ *     `<PackageReference Include="Microsoft.AspNetCore.App" />`).
  */
 export type Framework =
   | 'auto'
@@ -140,7 +251,182 @@ export type Framework =
   // SSR meta-frameworks (Node.js runtime)
   | 'nuxt' | 'sveltekit' | 'remix' | 'astro'
   // Backend frameworks (informational — route to auto.ts)
-  | 'nestjs' | 'express' | 'fastify' | 'hono' | 'adonis' | 'elysia';
+  | 'nestjs' | 'express' | 'fastify' | 'hono' | 'adonis' | 'elysia'
+  // PHP frameworks (route to php.ts — informational; same Dockerfile handles
+  // all). Detection keys off composer.json `require` + file markers
+  // (wp-config.php for WordPress, etc.). Swoole runtime needs a Procfile
+  // override to run via `php server.php` instead of apache — v1 keeps apache
+  // + the user supplies a Procfile if they need the async runtime.
+  | 'laravel' | 'symfony' | 'codeigniter' | 'cakephp' | 'yii'
+  | 'laminas' | 'phalcon' | 'fuelphp' | 'slim' | 'lumen'
+  | 'flight' | 'fatfree' | 'klein' | 'mezzio' | 'spiral'
+  | 'swoole' | 'wordpress' | 'drupal' | 'joomla'
+  // Python frameworks (route to python.ts — informational; same Dockerfile
+  // handles all via WSGI/ASGI auto-detection). Detection keys off dep names
+  // parsed from requirements.txt + pyproject.toml (`[project] dependencies`
+  // + `[tool.poetry.dependencies]`).
+  | 'fastapi' | 'django' | 'flask' | 'starlette' | 'sanic'
+  | 'falcon' | 'litestar' | 'quart' | 'pyramid' | 'bottle'
+  // Go frameworks (route to go.ts — informational; same Dockerfile compiles
+  // the binary via `go build`). Detection keys off module paths in go.mod's
+  // `require (...)` block. Gin/Echo/Fiber are the dominant HTTP routers;
+  // Chi/Gorilla are lighter muxes; Beego/Buffalo/Revel are full-stack MVC;
+  // Goa is design-first API; Huma is modern OpenAPI-first; Httprouter is
+  // the older high-performance router (predecessor to chi); Encore is a
+  // declarative backend framework; Atreugo is fasthttp-based (like Fiber);
+  // GoFr is a newer opinionated web framework.
+  | 'gin' | 'echo' | 'fiber' | 'chi' | 'gorilla'
+  | 'beego' | 'buffalo' | 'revel' | 'goa' | 'huma'
+  | 'httprouter' | 'encore' | 'atreugo' | 'gofr'
+  // Java frameworks (route to java.ts — informational; same Dockerfile
+  // packages via Maven or Gradle + runs the JAR). Detection keys off Maven
+  // groupIds in pom.xml + Gradle coordinate strings in build.gradle.
+  // Spring is the dominant choice; Quarkus/Micronaut are cloud-native
+  // alternatives; Vert.x is reactive; Play is the Scala/Java web framework;
+  // Javalin is lightweight; Struts is legacy; Grails is Groovy-based;
+  // Helidon is Oracle's microservices framework; Spark (SparkJava) is a
+  // Sinatra-like microframework; Ratpack is for small apps; Jersey is the
+  // JAX-RS reference impl; Wicket is component-based.
+  | 'spring' | 'quarkus' | 'micronaut' | 'dropwizard' | 'vertx'
+  | 'play' | 'javalin' | 'struts' | 'grails' | 'helidon'
+  | 'spark' | 'ratpack' | 'jersey' | 'wicket'
+  // Ruby frameworks (route to ruby.ts — informational; same Dockerfile runs
+  // bundle install + the framework's default server). Detection keys off
+  // gem names in Gemfile. Rails is dominant; Sinatra is the lightweight
+  // option; Hanami/Roda/Padrino are alternatives; Grape is for APIs;
+  // Camping is the tiny framework.
+  | 'rails' | 'sinatra' | 'hanami' | 'roda' | 'padrino'
+  | 'grape' | 'camping'
+  // Elixir frameworks (route to elixir.ts — informational; same Dockerfile
+  // runs mix deps.get + compile + phx.server). Detection keys off atom
+  // names in mix.exs's `defp deps` block. Phoenix dominates; Plug is the
+  // underlying adapter spec; Surface is a component UI for Phoenix; Ash is
+  // a declarative resource/model framework; LiveView is checked separately
+  // for the rare case where a project uses phoenix_live_view WITHOUT
+  // phoenix core (most LiveView projects have phoenix and detect as such).
+  | 'phoenix' | 'plug' | 'surface' | 'ash' | 'liveview'
+  // C# / .NET frameworks (route to csharp.ts — informational; same
+  // Dockerfile runs dotnet publish on the .csproj). Detection keys off
+  // PackageReference Include values in *.csproj. `aspnet` covers ASP.NET
+  // Core (MVC/Web API/Razor Pages); Blazor is client/server WebAssembly;
+  // SignalR is real-time; Orleans is distributed actors; Nancy is a
+  // lightweight alternative; MassTransit is a message bus; Umbraco is a
+  // CMS on top of ASP.NET; gRPC is via Grpc.* packages; Orchard is the
+  // OrchardCore CMS; ServiceStack is a commercial alternative; ABP is the
+  // ABP Framework (Volo.Abp.* packages); WCF is Windows Communication
+  // Foundation (legacy, System.ServiceModel.*).
+  | 'aspnet' | 'blazor' | 'signalr' | 'orleans' | 'nancy'
+  | 'masstransit' | 'umbraco' | 'grpc' | 'orchard'
+  | 'servicestack' | 'abp' | 'wcf';
+
+/**
+ * Frameworks that route to the PHP engine. Mirror of the PHP group in the
+ * `Framework` union above. Used by {@link defaultEngineForFramework} to map
+ * a framework pick to its preferred engine in the dashboard.
+ */
+const PHP_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'laravel', 'symfony', 'codeigniter', 'cakephp', 'yii',
+  'laminas', 'phalcon', 'fuelphp', 'slim', 'lumen',
+  'flight', 'fatfree', 'klein', 'mezzio', 'spiral',
+  'swoole', 'wordpress', 'drupal', 'joomla',
+]);
+
+/**
+ * Frameworks that route to the Python engine. Mirror of the Python group in
+ * the `Framework` union. Same purpose as PHP_FRAMEWORKS.
+ */
+const PYTHON_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'fastapi', 'django', 'flask', 'starlette', 'sanic',
+  'falcon', 'litestar', 'quart', 'pyramid', 'bottle',
+]);
+
+/**
+ * Frameworks that route to the Go engine. Mirror of the Go group in the
+ * `Framework` union. Same purpose as PHP_FRAMEWORKS.
+ */
+const GO_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'gin', 'echo', 'fiber', 'chi', 'gorilla',
+  'beego', 'buffalo', 'revel', 'goa', 'huma',
+  'httprouter', 'encore', 'atreugo', 'gofr',
+]);
+
+/**
+ * Frameworks that route to the Java engine. Mirror of the Java group in
+ * the `Framework` union.
+ */
+const JAVA_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'spring', 'quarkus', 'micronaut', 'dropwizard', 'vertx',
+  'play', 'javalin', 'struts', 'grails', 'helidon',
+  'spark', 'ratpack', 'jersey', 'wicket',
+]);
+
+/**
+ * Frameworks that route to the Ruby engine. Mirror of the Ruby group in
+ * the `Framework` union.
+ */
+const RUBY_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'rails', 'sinatra', 'hanami', 'roda', 'padrino',
+  'grape', 'camping',
+]);
+
+/**
+ * Frameworks that route to the Elixir engine. Mirror of the Elixir group
+ * in the `Framework` union.
+ */
+const ELIXIR_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'phoenix', 'plug', 'surface', 'ash', 'liveview',
+]);
+
+/**
+ * Frameworks that route to the C# / .NET engine. Mirror of the C# group in
+ * the `Framework` union.
+ */
+const CSHARP_FRAMEWORKS: ReadonlySet<Framework> = new Set<Framework>([
+  'aspnet', 'blazor', 'signalr', 'orleans', 'nancy',
+  'masstransit', 'umbraco', 'grpc', 'orchard',
+  'servicestack', 'abp', 'wcf',
+]);
+
+/**
+ * Map a framework to its preferred default engine. Used by the dashboard's
+ * framework picker so picking e.g. 'laravel' snaps the engine dropdown to
+ * 'php' automatically — saves the user a second pick for engine-coupled
+ * frameworks (PHP frameworks need the php engine, Python frameworks need
+ * the python engine, etc.).
+ *
+ *   • 'auto' returns null — "no framework preference" means "don't override
+ *     whatever engine the user already chose." Caller treats null as no-op.
+ *   • PHP frameworks (Laravel, Symfony, …) → 'php'.
+ *   • Python frameworks (FastAPI, Django, …) → 'python'.
+ *   • Go frameworks (Gin, Echo, …) → 'go'.
+ *   • Java frameworks (Spring, Quarkus, …) → 'java'.
+ *   • Ruby frameworks (Rails, Sinatra, …) → 'ruby'.
+ *   • Elixir frameworks (Phoenix, …) → 'elixir'.
+ *   • C# frameworks (ASP.NET, Blazor, …) → 'csharp'.
+ *   • Everything else (JS SSR / backend / SPA / legacy) → 'node'. Bun/Deno
+ *     users can still pick those engines manually — defaults just keep the
+ *     common case at one click.
+ *
+ * Grouped-set lookup (rather than an explicit Record<Framework, Engine>)
+ * keeps additions cheap: new frameworks only need updating the matching
+ * category set, not this map.
+ *
+ * NOTE: callers should NOT call this on initial project load — saved
+ * projects already have their engine persisted server-side and a framework
+ * pick shouldn't silently override it. Use this only in the framework
+ * dropdown's onchange handler.
+ */
+export function defaultEngineForFramework(fw: Framework): Engine | null {
+  if (fw === 'auto') return null;
+  if (PHP_FRAMEWORKS.has(fw)) return 'php';
+  if (PYTHON_FRAMEWORKS.has(fw)) return 'python';
+  if (GO_FRAMEWORKS.has(fw)) return 'go';
+  if (JAVA_FRAMEWORKS.has(fw)) return 'java';
+  if (RUBY_FRAMEWORKS.has(fw)) return 'ruby';
+  if (ELIXIR_FRAMEWORKS.has(fw)) return 'elixir';
+  if (CSHARP_FRAMEWORKS.has(fw)) return 'csharp';
+  return 'node';
+}
 
 /**
  * Where a project's source code comes from.
@@ -200,6 +486,14 @@ export interface Project {
    * to 'node' at the build layer.
    */
   engine?: Engine;
+  /**
+   * Curated engine version ('22' / '1' / '3.12' / etc.) — must appear in
+   * `ENGINE_VERSIONS[engine]` or the server rejects the request. Defaults
+   * to `DEFAULT_ENGINE_VERSION[engine]` when absent (legacy projects +
+   * create-flow callers that omit the field). Drives the FROM line in the
+   * build orchestrator's framework Dockerfile.
+   */
+  engineVersion?: string;
   /**
    * Where this project's source comes from. Defaults to 'git' for back-compat
    * (every project created before zip uploads shipped is implicitly git).
@@ -504,6 +798,13 @@ export interface ProjectUpdateRequest {
   branch?: string;
   repo?: string;
   engine?: Engine;
+  /**
+   * Engine version. Validated against ENGINE_VERSIONS[engine] — rejected
+   * with 400 if not in the allowlist. When changing engines, this field
+   * should be sent alongside `engine` because version strings don't carry
+   * across engines ('22' is invalid for python, etc.).
+   */
+  engineVersion?: string;
 }
 
 export interface DeploymentListResponse {
@@ -547,6 +848,15 @@ export interface PublicConfigResponse {
    * this list are rejected at project-create.
    */
   supportedFrameworks?: Framework[];
+  /**
+   * Per-engine curated version allowlist. Drives the dashboard's version
+   * dropdown — when the user picks `engine: 'node'`, the version dropdown
+   * renders `supportedEngineVersions.node` (`['20','22','24']`). Server's
+   * project-create + PATCH routes validate `engineVersion` against this
+   * map. Mirrors `ENGINE_VERSIONS` in shared-types; wrapped in a response
+   * field so the dashboard doesn't need to import the constant directly.
+   */
+  supportedEngineVersions?: Readonly<Record<Engine, readonly string[]>>;
 }
 
 export interface LoginRequest {

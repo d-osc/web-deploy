@@ -10,6 +10,15 @@ import { resolve } from 'node:path';
  * pipeline; it never mutates process.env, so the running server doesn't see
  * .env values without this shim.
  *
+ * LIMITATION: this runs INSIDE the Node process, so any var that Node reads
+ * only at startup is ALREADY too late by the time we mutate process.env.
+ * Concretely: NODE_EXTRA_CA_CERTS and NODE_OPTIONS cannot be set via .env —
+ * they must exist in the parent shell's env before `node` is spawned. That
+ * is why `npm run dev` runs scripts/dev.mjs, which loads .env into the
+ * spawn env before spawning `elit dev`. Don't try to fix this by adding
+ * NODE_* handling here — it cannot work. Use scripts/dev.mjs for any
+ * startup-time var.
+ *
  * Precedence (highest first):
  *   1. Existing process.env values (shell exports always win)
  *   2. .env.local (per-developer overrides, gitignored)

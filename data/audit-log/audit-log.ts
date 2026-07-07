@@ -4803,5 +4803,562 @@ export const events = [
       "sha": "HEAD"
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "589eec00-5024-4e06-b2d4-e4dc12570b22",
+    "timestamp": "2026-07-06T10:37:58.228Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "d98aa658-045e-473b-afc1-e30b871f1b4d",
+    "metadata": {
+      "name": "quotation-starter",
+      "framework": "elit",
+      "engine": "node",
+      "sourceKind": "zip",
+      "zipBytes": 505573
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "33f095ae-790c-4693-b0eb-ee8d35ff6110",
+    "timestamp": "2026-07-06T13:12:25.135Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "d98aa658-045e-473b-afc1-e30b871f1b4d",
+    "metadata": {
+      "name": "quotation-starter",
+      "deploymentsRemoved": 1,
+      "k8sTornDown": 0,
+      "jobsDeleted": 1,
+      "harborRepoDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "24f083fc-d774-43d8-87fc-c17b5ddadf31",
+    "timestamp": "2026-07-06T13:12:29.331Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "92da8bb5-3527-4552-86b1-426e9ad38ffa",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 1,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "harborRepoDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "668b2056-7ad9-40aa-a703-76adf66297fb",
+    "timestamp": "2026-07-06T13:29:24.895Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "cb0b71d2-9f53-4ebb-9fbe-63981ff25a46",
+    "timestamp": "2026-07-06T13:29:26.715Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "cc45700e-414b-4519-9aeb-5482603c293b",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto",
+      "scriptsCount": 3,
+      "startScript": "start",
+      "buildScript": "",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8f950785-b3b0-47db-ac7f-8603f55247db",
+    "timestamp": "2026-07-06T13:30:14.058Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "cc45700e-414b-4519-9aeb-5482603c293b",
+    "targetResourceId": "0038e0f7-efc3-4733-ba6c-358256d6e768",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "e69b199f-4844-416f-a077-2d9a89888eee",
+    "timestamp": "2026-07-06T13:33:53.191Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "cc45700e-414b-4519-9aeb-5482603c293b",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 1,
+      "k8sTornDown": 1,
+      "jobsDeleted": 1,
+      "harborRepoDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "121a0c69-0667-4101-96e5-9c9e481ad965",
+    "timestamp": "2026-07-06T14:01:09.478Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ba28ef94-afa1-4029-bed0-fa9857ffcfd0",
+    "timestamp": "2026-07-06T14:01:11.043Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "f6639d8c-27e7-41c9-a00e-4e606df7ea62",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto",
+      "scriptsCount": 3,
+      "startScript": "start",
+      "buildScript": "",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "91a8fa98-4b30-485e-9ce1-0233d5c13aa1",
+    "timestamp": "2026-07-06T14:01:18.937Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "f6639d8c-27e7-41c9-a00e-4e606df7ea62",
+    "targetResourceId": "ef5a6731-7f63-45aa-94fe-2c7cf4a83a70",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "4743b7c4-f880-4200-b7e8-d6e4b8b247b9",
+    "timestamp": "2026-07-06T14:02:30.410Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "f6639d8c-27e7-41c9-a00e-4e606df7ea62",
+    "targetResourceId": "ef5a6731-7f63-45aa-94fe-2c7cf4a83a70",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "c37f4aba-9724-46c0-a156-ac9dbab83677",
+    "timestamp": "2026-07-06T14:04:09.547Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "f6639d8c-27e7-41c9-a00e-4e606df7ea62",
+    "targetResourceId": "17fe34f6-db5f-47f0-b652-8320f7671521",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a2917342-eae1-4c8a-a45f-b8573728dc32",
+    "timestamp": "2026-07-06T14:05:24.625Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "f6639d8c-27e7-41c9-a00e-4e606df7ea62",
+    "targetResourceId": "17fe34f6-db5f-47f0-b652-8320f7671521",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f2b10ee1-9324-427a-95d5-f3591e75024f",
+    "timestamp": "2026-07-06T14:05:40.675Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "f6639d8c-27e7-41c9-a00e-4e606df7ea62",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "harborRepoDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3139d2a0-f588-4a26-a153-846df0ffd96f",
+    "timestamp": "2026-07-06T15:21:25.819Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9f6cf377-0a8a-46c3-9c16-252f5af1fae0",
+    "timestamp": "2026-07-06T15:21:28.151Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto",
+      "scriptsCount": 3,
+      "startScript": "start",
+      "buildScript": "",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "e75cb3e8-dcdd-4a4a-894c-9b3961e61ffd",
+    "timestamp": "2026-07-06T15:21:35.263Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "d1056c33-6c3d-41bf-b0e1-6b210b6563f8",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a0371a65-e31a-4d36-9043-207a92e44105",
+    "timestamp": "2026-07-06T16:01:36.925Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "d1056c33-6c3d-41bf-b0e1-6b210b6563f8",
+    "metadata": {
+      "status": "failed",
+      "kind": "main",
+      "hadK8s": false,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9cb3d85e-8c05-4766-adbe-8bc50f6ba87b",
+    "timestamp": "2026-07-06T16:01:38.539Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "008c9181-2049-4af5-bf94-3d8dababeda1",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "79b65ea6-c7f4-4393-9240-54ba19097302",
+    "timestamp": "2026-07-06T16:02:43.767Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "21e7f346-8da7-44b7-bba4-652bdb7612ab",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9b36490c-2535-45e0-8f16-27f70f3023b2",
+    "timestamp": "2026-07-06T16:03:29.851Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "008c9181-2049-4af5-bf94-3d8dababeda1",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "fc0b6a6e-628d-4161-87b6-0e00b244f957",
+    "timestamp": "2026-07-06T16:15:54.142Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "21e7f346-8da7-44b7-bba4-652bdb7612ab",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": false,
+      "imageDeleteError": "fetch failed / unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5ea98c9f-de64-47e0-8bd9-35f4e9fe79a1",
+    "timestamp": "2026-07-06T16:27:24.789Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "42ee13fd-8808-47ac-aa09-2f4e9f5edcd8",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "92243b77-a20e-4fbd-8ac9-e6bcb3495e5b",
+    "timestamp": "2026-07-06T16:35:25.471Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "42ee13fd-8808-47ac-aa09-2f4e9f5edcd8",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": false,
+      "imageDeleteError": "fetch failed / unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8ccb28b2-3271-4961-9fcf-9e9aa29c77a5",
+    "timestamp": "2026-07-06T17:05:02.527Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "5aeb8f7c-19f7-486d-bd71-078a25bd7204",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "efebfaaf-a800-45bc-92ab-d4052f11dfbb",
+    "timestamp": "2026-07-06T17:06:30.099Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "5aeb8f7c-19f7-486d-bd71-078a25bd7204",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "4b76ce82-ea8b-45e5-867f-a63500ab229b",
+    "timestamp": "2026-07-06T17:07:22.067Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "2183fe43-e446-418a-a21a-68cb13802b8b",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "328010e9-d35c-4d44-9064-ad6715c24d81",
+    "timestamp": "2026-07-06T17:08:12.838Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "2183fe43-e446-418a-a21a-68cb13802b8b",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "48f7be41-5f17-4cc9-a28b-b87f210c9be0",
+    "timestamp": "2026-07-06T17:17:22.410Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "d8329e1f-3884-4ed7-94ae-be6c6ae89efe",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "071941ef-6550-4190-80f8-4fbc6db0267f",
+    "timestamp": "2026-07-06T17:18:39.285Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "d8329e1f-3884-4ed7-94ae-be6c6ae89efe",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": false,
+      "imageDeleteError": "fetch failed / unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "140829b1-0f4b-48fa-8a00-16727aaeb249",
+    "timestamp": "2026-07-06T17:31:35.101Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "ac7d0653-7760-446b-b745-2d6a2d055b3e",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "82de6ad8-b0fb-421c-8165-d63f653ecdfc",
+    "timestamp": "2026-07-06T17:32:27.080Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "ac7d0653-7760-446b-b745-2d6a2d055b3e",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": false,
+      "imageDeleteError": "fetch failed / unable to verify the first certificate; if the root CA is installed locally, try running Node.js with --use-system-ca"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f84184c6-1203-40d6-acee-6f1a48f6dd4e",
+    "timestamp": "2026-07-06T17:38:39.470Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "900e5c6b-9bcb-4577-adf1-0f9d75c65112",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "18b61ca5-5838-4b08-9ee5-3a528861e585",
+    "timestamp": "2026-07-06T17:40:02.322Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "targetResourceId": "900e5c6b-9bcb-4577-adf1-0f9d75c65112",
+    "metadata": {
+      "status": "ready",
+      "kind": "main",
+      "hadK8s": true,
+      "hadJob": true,
+      "hadImage": true,
+      "imageDeleted": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "4d5b667b-5447-4d3e-8449-10f1b7cd8b94",
+    "timestamp": "2026-07-06T17:40:36.362Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "ead4b969-097c-43a5-b69c-749bb28f178d",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "harborRepoDeleted": true
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];

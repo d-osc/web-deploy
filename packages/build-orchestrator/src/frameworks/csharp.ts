@@ -18,11 +18,12 @@
  * stage is heavier (~700 MB) but discarded.
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function csharpDockerfile(): string {
+export function csharpDockerfile(version: string = DEFAULT_ENGINE_VERSION.csharp): string {
   return `# ─── Build stage ──────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS builder
+FROM mcr.microsoft.com/dotnet/sdk:${version} AS builder
 
 WORKDIR /src
 
@@ -58,7 +59,7 @@ RUN RUNTIME_DLL=$(find /out -maxdepth 1 -name '*.dll' ! -name 'System.*' ! -name
     fi
 
 # ─── Runtime stage ─────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/aspnet:8.0
+FROM mcr.microsoft.com/dotnet/aspnet:${version}
 
 # socat for port-forwarding wrapper. ca-certificates already in the base.
 RUN apt-get update && apt-get install -y --no-install-recommends socat curl \\

@@ -1,9 +1,70 @@
-import { div, h2, h3, p, button, input, strong, code, ul, li, a } from 'elit/el';
-import { reactive, createState, bindValue } from 'elit/state';
+import { div, h2, h3, p, button, input, select, option, label, strong, code, ul, li, a } from 'elit/el';
+import { reactive, createState, bindValue, computed } from 'elit/state';
 import type { VNode } from 'elit';
+import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, type Engine, type Framework } from '@web-deploy/shared-types';
 import { api } from '../../api/client.ts';
 import { setCachedProject } from '../../state/project-cache.ts';
 import { inspectZip } from '../../utils/zip-inspect.ts';
+
+/**
+ * Engines the user can switch a project to. Mirrors detect-engine.ts
+ * SUPPORTED_ENGINES so what the dashboard offers matches what /api/config
+ * advertises. Order matches ProjectCreate.ts for consistency.
+ */
+const ENGINES: Engine[] = [
+  'node', 'bun', 'deno',
+  'python', 'go', 'ruby', 'php', 'java', 'csharp', 'elixir',
+];
+
+/**
+ * Frameworks the user can pick from. Mirrors server-side
+ * SUPPORTED_FRAMEWORKS in detect-framework.ts AND the FRAMEWORKS list in
+ * ProjectCreate.ts — kept in the same order (auto → SSR → backend → PHP →
+ * Python → SPA → legacy) so the dropdown groups match across pages.
+ *
+ * The server re-validates against this list on PATCH /api/projects/:id, so
+ * values not present here are 400'd. Legacy projects that hold an old
+ * framework value still load (the select just shows it as unselected —
+ * picking a new value replaces it on save).
+ */
+const FRAMEWORKS: Framework[] = [
+  'auto',
+  // SSR meta-frameworks
+  'next', 'nuxt', 'sveltekit', 'remix', 'astro',
+  // Backend
+  'nestjs', 'express', 'fastify', 'hono', 'adonis', 'elysia',
+  // PHP (informational for the UI; all route to php.ts server-side which
+  // shares one Dockerfile. WordPress/Drupal/Joomla sites are also PHP.)
+  'laravel', 'symfony', 'codeigniter', 'cakephp', 'yii',
+  'laminas', 'phalcon', 'fuelphp', 'slim', 'lumen',
+  'flight', 'fatfree', 'klein', 'mezzio', 'spiral',
+  'swoole', 'wordpress', 'drupal', 'joomla',
+  // Python (informational for the UI; all route to python.ts server-side
+  // which shares one Dockerfile. WSGI/ASGI entrypoint is auto-detected.)
+  'fastapi', 'django', 'flask', 'starlette', 'sanic',
+  'falcon', 'litestar', 'quart', 'pyramid', 'bottle',
+  // Go (informational for the UI; all route to go.ts server-side.)
+  'gin', 'echo', 'fiber', 'chi', 'gorilla',
+  'beego', 'buffalo', 'revel', 'goa', 'huma',
+  'httprouter', 'encore', 'atreugo', 'gofr',
+  // Java (informational for the UI; all route to java.ts server-side.)
+  'spring', 'quarkus', 'micronaut', 'dropwizard', 'vertx',
+  'play', 'javalin', 'struts', 'grails', 'helidon',
+  'spark', 'ratpack', 'jersey', 'wicket',
+  // Ruby (informational for the UI; all route to ruby.ts server-side.)
+  'rails', 'sinatra', 'hanami', 'roda', 'padrino',
+  'grape', 'camping',
+  // Elixir (informational for the UI; all route to elixir.ts server-side.)
+  'phoenix', 'plug', 'surface', 'ash', 'liveview',
+  // C# / .NET (informational for the UI; all route to csharp.ts server-side.)
+  'aspnet', 'blazor', 'signalr', 'orleans', 'nancy',
+  'masstransit', 'umbraco', 'grpc', 'orchard',
+  'servicestack', 'abp', 'wcf',
+  // SPA
+  'react', 'vue', 'angular', 'svelte', 'solid', 'preact', 'lit',
+  // Legacy
+  'elit', 'vite', 'static',
+];
 
 type SettingsState =
   | { kind: 'loading' }
@@ -44,6 +105,14 @@ export function SettingsPage(props: { projectId: string }): VNode {
   const draftBranch = createState('');
   const draftFramework = createState('');
   const draftRepo = createState('');
+  /**
+   * Engine + version drafts. Initialized from the loaded project; updated
+   * server-side on save. When the user changes engine, version auto-resets
+   * to the new engine's default (old version is almost certainly invalid
+   * for the new engine — node's '22' isn't a valid python tag, etc.).
+   */
+  const draftEngine = createState<Engine>('node');
+  const draftEngineVersion = createState<string>(DEFAULT_ENGINE_VERSION.node);
   const busy = createState(false);
   const message = createState<{ kind: 'error' | 'success'; text: string } | null>(null);
 
@@ -70,6 +139,15 @@ export function SettingsPage(props: { projectId: string }): VNode {
       draftBranch.value = project.gitSource.branch;
       draftFramework.value = project.framework;
       draftRepo.value = project.gitSource.repo;
+      // Project.engine is `Engine | null | undefined` on the wire — every
+      // project should have one set (server defaults to 'node'), but the
+      // type-level optional means we defend here too.
+      const engine: Engine = project.engine ?? 'node';
+      draftEngine.value = engine;
+      // Legacy projects created before engine-version selection land here
+      // with engineVersion=undefined. Fall back to the engine's default so
+      // the dropdown shows a sensible selection instead of empty.
+      draftEngineVersion.value = project.engineVersion ?? DEFAULT_ENGINE_VERSION[engine];
       state.value = {
         kind: 'ready',
         provider: project.gitSource.provider,
@@ -78,6 +156,39 @@ export function SettingsPage(props: { projectId: string }): VNode {
       };
     } catch (err) {
       state.value = { kind: 'error', message: (err as Error).message };
+    }
+  }
+
+  /**
+   * Engine dropdown handler. Resets version to the new engine's default
+   * because version strings don't carry across engines — node's '22' isn't
+   * a valid python tag, etc. The server re-validates on save and would 400
+   * otherwise; pre-emptive reset avoids that round-trip.
+   */
+  function onEngineChanged(next: Engine) {
+    draftEngine.value = next;
+    draftEngineVersion.value = DEFAULT_ENGINE_VERSION[next];
+  }
+
+  function onEngineVersionChanged(next: string) {
+    draftEngineVersion.value = next;
+  }
+
+  /**
+   * Framework dropdown handler. When the picked framework is engine-coupled
+   * (PHP frameworks → php, Python frameworks → python), snap the engine to
+   * that framework's default via `defaultEngineForFramework`. Saves a second
+   * dropdown pick for the common case (Laravel → PHP, Django → Python).
+   * 'auto' leaves the engine alone (means "no framework preference").
+   *
+   * The cascading onEngineChanged call also resets the version to the new
+   * engine's default — version strings don't carry across engines.
+   */
+  function onFrameworkChanged(next: Framework) {
+    draftFramework.value = next;
+    const defaultEngine = defaultEngineForFramework(next);
+    if (defaultEngine && defaultEngine !== draftEngine.value) {
+      onEngineChanged(defaultEngine);
     }
   }
 
@@ -97,9 +208,15 @@ export function SettingsPage(props: { projectId: string }): VNode {
       // Server treats PATCH as idempotent; sending unchanged fields is fine.
       // Empty/undefined fields are skipped server-side, so the framework list
       // placeholder and branch default survive.
+      //
+      // Engine + engineVersion are always sent together: the server resolves
+      // them as a pair (engine swap invalidates the previous version) and
+      // validates the version against ENGINE_VERSIONS[engine].
       const updated = await api.updateProject(projectId, {
         name: name.trim(),
         framework: framework || undefined,
+        engine: draftEngine.value,
+        engineVersion: draftEngineVersion.value,
         branch: branch.trim() || undefined,
         repo: repo.trim() || undefined,
       });
@@ -109,6 +226,9 @@ export function SettingsPage(props: { projectId: string }): VNode {
       draftBranch.value = updated.gitSource.branch;
       draftFramework.value = updated.framework;
       draftRepo.value = updated.gitSource.repo;
+      const updatedEngine: Engine = updated.engine ?? 'node';
+      draftEngine.value = updatedEngine;
+      draftEngineVersion.value = updated.engineVersion ?? DEFAULT_ENGINE_VERSION[updatedEngine];
       setCachedProject(updated);
       message.value = {
         kind: 'success',
@@ -232,13 +352,24 @@ export function SettingsPage(props: { projectId: string }): VNode {
               placeholder: 'Project name',
               ...bindValue(draftName),
             }),
-            input({
-              className: 'settings__input settings__input--framework',
-              type: 'text',
-              placeholder: 'static | next | vite | elit',
-              list: 'framework-options',
-              ...bindValue(draftFramework),
-            }),
+            // Framework dropdown — wrapped in reactive so programmatic
+            // updates (initial load, save response) re-render the
+            // <option selected> markers so the visible selection follows
+            // state. Mirrors the engine select pattern below.
+            reactive(draftFramework, (fw) =>
+              select(
+                {
+                  id: 'settings-framework',
+                  className: 'settings__input settings__input--framework',
+                  onchange: (e: Event) => {
+                    onFrameworkChanged((e.target as HTMLSelectElement).value as Framework);
+                  },
+                },
+                ...FRAMEWORKS.map((opt) =>
+                  option({ value: opt, selected: opt === fw }, opt)
+                )
+              )
+            ),
             reactive(busy, (b) =>
               button(
                 {
@@ -248,6 +379,70 @@ export function SettingsPage(props: { projectId: string }): VNode {
                 },
                 b ? 'Saving…' : 'Save settings'
               )
+            )
+          ),
+          div(
+            { className: 'settings__row' },
+            // Engine dropdown — wrapped in reactive so programmatic updates
+            // (none here, but defensive) re-render the <option selected>
+            // markers. Plain select would lose the visual selection on
+            // re-render otherwise.
+            reactive(draftEngine, (en) =>
+              div(
+                { className: 'settings__field' },
+                label({ for: 'settings-engine', className: 'settings__field-label' }, 'Engine'),
+                select(
+                  {
+                    id: 'settings-engine',
+                    className: 'settings__input settings__input--engine',
+                    onchange: (e: Event) => {
+                      onEngineChanged((e.target as HTMLSelectElement).value as Engine);
+                    },
+                  },
+                  ...ENGINES.map((opt) =>
+                    option({ value: opt, selected: opt === en }, opt)
+                  )
+                )
+              )
+            ),
+            // Version dropdown — options depend on engine, selection follows
+            // draftEngineVersion. Flat reactive on a computed combines both
+            // signals so we re-render on either change (avoiding the nested-
+            // reactive subscription-drop quirk — see ProjectCreate.ts note).
+            reactive(
+              computed(
+                [draftEngine, draftEngineVersion],
+                (en, v) => ({ en, v })
+              ),
+              ({ en, v }) => {
+                const versions = ENGINE_VERSIONS[en];
+                // Defense in depth: if draft holds a stale version that's
+                // not in the new engine's allowlist (e.g. mid-engine-swap
+                // race), snap the displayed selection to the engine's
+                // default rather than rendering an empty selection.
+                const current = versions.includes(v)
+                  ? v
+                  : DEFAULT_ENGINE_VERSION[en];
+                return div(
+                  { className: 'settings__field' },
+                  label(
+                    { for: 'settings-engine-version', className: 'settings__field-label' },
+                    'Engine version'
+                  ),
+                  select(
+                    {
+                      id: 'settings-engine-version',
+                      className: 'settings__input settings__input--engine-version',
+                      onchange: (e: Event) => {
+                        onEngineVersionChanged((e.target as HTMLSelectElement).value);
+                      },
+                    },
+                    ...versions.map((opt) =>
+                      option({ value: opt, selected: opt === current }, opt)
+                    )
+                  )
+                );
+              }
             )
           ),
           div(

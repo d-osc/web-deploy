@@ -93,6 +93,7 @@ export async function createGitDeployment(
     triggeredBy,
     framework: project.framework,
     engine: project.engine,
+    engineVersion: project.engineVersion,
     sourceKind: project.sourceKind ?? 'git',
     gitSource: project.gitSource,
     // Forward the user's script picks so the Dockerfile uses the chosen
@@ -246,6 +247,7 @@ export async function createPreviewDeployment(
     // once the git checkout happens) or 'deploy'.
     framework: project.framework,
     engine: project.engine,
+    engineVersion: project.engineVersion,
     gitSource: project.gitSource,
     gitSha: event.sha,
     prNumber: event.prNumber,
@@ -612,11 +614,29 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       }
       // Drop the Harbor image tag (one specific deployment's image, not the
       // whole repo). Idempotent — 404 means the tag was never pushed or
-      // already removed by Harbor GC.
+      // already removed by Harbor GC. Track the outcome AND the error message
+      // so a broken Harbor (wrong HARBOR_API_URL, TLS trust issue, transient
+      // network drop) shows up in the audit log with enough info to diagnose
+      // — silent failures here used to mask real config bugs.
+      let imageDeleted = false;
+      let imageDeleteError: string | undefined;
       if (deployment.imageTag) {
-        await deleteImageTag(projectId, depId).catch((err) =>
-          console.error(`[deployments] deleteImageTag ${projectId}/${depId}:`, err)
-        );
+        await deleteImageTag(projectId, depId)
+          .then(() => {
+            imageDeleted = true;
+          })
+          .catch((err) => {
+            // Cause chain (e.g. fetch's underlying TLS / connect error) often
+            // has the real diagnostic — surface it. Cap at 240 chars so a
+            // noisy Harbor response body can't blow up the audit row.
+            const cause = (err as { cause?: { message?: string } }).cause?.message;
+            imageDeleteError = [err.message, cause].filter(Boolean).join(' / ').slice(0, 240);
+            console.error(
+              `[deployments] deleteImageTag ${projectId}/${depId}:`,
+              err,
+              cause ? `(cause: ${cause})` : ''
+            );
+          });
       }
 
       // Drop the deployment row from the DB. Idempotent.
@@ -634,10 +654,17 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
           hadK8s: Boolean(deployment.k8sDeployment),
           hadJob: Boolean(deployment.jobName),
           hadImage: Boolean(deployment.imageTag),
+          imageDeleted,
+          ...(imageDeleteError ? { imageDeleteError } : {}),
         },
         ipAddress: clientIp(ctx.req),
       }).catch((err) => console.error('[audit] deployment.delete:', err));
-      console.log(`[deployments] deleted ${depId} (was ${deployment.status})`);
+      console.log(
+        `[deployments] deleted ${depId} (was ${deployment.status}` +
+          (deployment.imageTag ? `, imageDeleted=${imageDeleted}` : '') +
+          (imageDeleteError ? `, error=${imageDeleteError}` : '') +
+          ')'
+      );
 
       ctx.res.writeHead(204);
       ctx.res.end();

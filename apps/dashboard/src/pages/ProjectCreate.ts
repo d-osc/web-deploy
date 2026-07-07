@@ -5,8 +5,8 @@ import { api } from '../api/client.ts';
 import { GitHubRepoPicker } from '../components/GitHubRepoPicker.ts';
 import { GitLabRepoPicker } from '../components/GitLabRepoPicker.ts';
 import { BitbucketRepoPicker } from '../components/BitbucketRepoPicker.ts';
-import { inspectZip, detectEngine, detectFramework } from '../utils/zip-inspect.ts';
-import type { Engine, Framework, GitHubRepo, GitLabRepo, BitbucketRepo, GitInspectionResult } from '@web-deploy/shared-types';
+import { inspectZip, detectEngine, detectFramework, detectEngineVersion, parsePythonDeps, parseGoDeps, parseJavaDeps, parseRubyDeps, parseElixirDeps, parseCsharpDeps } from '../utils/zip-inspect.ts';
+import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, type Engine, type Framework, type GitHubRepo, type GitLabRepo, type BitbucketRepo, type GitInspectionResult } from '@web-deploy/shared-types';
 
 /**
  * Engines the user can pick from. Framework is intentionally NOT in this
@@ -37,12 +37,13 @@ const ENGINES: Engine[] = [
  * Frameworks the user can pick from. Mirrors server-side
  * SUPPORTED_FRAMEWORKS in detect-framework.ts — kept in the same order so
  * the dropdown groups match the dashboard's elsewhere (auto → SSR →
- * backend → SPA → legacy).
+ * backend → PHP → Python → SPA → legacy).
  *
- * Framework is only meaningful for JS engines (node/bun/deno). Non-JS
- * engines (python/go/ruby/etc.) ignore framework entirely — per-language
- * Dockerfile factories don't read it. The dropdown stays visible regardless
- * to keep the UX simple (the server validates + ignores as needed).
+ * Framework is meaningful for JS engines (node/bun/deno), the PHP engine,
+ * and the Python engine. Other non-JS engines (go/ruby/etc.) ignore
+ * framework entirely — per-language Dockerfile factories don't read it.
+ * The dropdown stays visible regardless to keep the UX simple (the server
+ * validates + ignores as needed).
  */
 const FRAMEWORKS: Framework[] = [
   'auto',
@@ -50,6 +51,33 @@ const FRAMEWORKS: Framework[] = [
   'next', 'nuxt', 'sveltekit', 'remix', 'astro',
   // Backend
   'nestjs', 'express', 'fastify', 'hono', 'adonis', 'elysia',
+  // PHP (informational for the UI; all route to php.ts server-side which
+  // shares one Dockerfile. WordPress/Drupal/Joomla sites are also PHP.)
+  'laravel', 'symfony', 'codeigniter', 'cakephp', 'yii',
+  'laminas', 'phalcon', 'fuelphp', 'slim', 'lumen',
+  'flight', 'fatfree', 'klein', 'mezzio', 'spiral',
+  'swoole', 'wordpress', 'drupal', 'joomla',
+  // Python (informational for the UI; all route to python.ts server-side
+  // which shares one Dockerfile. WSGI/ASGI entrypoint is auto-detected.)
+  'fastapi', 'django', 'flask', 'starlette', 'sanic',
+  'falcon', 'litestar', 'quart', 'pyramid', 'bottle',
+  // Go (informational for the UI; all route to go.ts server-side.)
+  'gin', 'echo', 'fiber', 'chi', 'gorilla',
+  'beego', 'buffalo', 'revel', 'goa', 'huma',
+  'httprouter', 'encore', 'atreugo', 'gofr',
+  // Java (informational for the UI; all route to java.ts server-side.)
+  'spring', 'quarkus', 'micronaut', 'dropwizard', 'vertx',
+  'play', 'javalin', 'struts', 'grails', 'helidon',
+  'spark', 'ratpack', 'jersey', 'wicket',
+  // Ruby (informational for the UI; all route to ruby.ts server-side.)
+  'rails', 'sinatra', 'hanami', 'roda', 'padrino',
+  'grape', 'camping',
+  // Elixir (informational for the UI; all route to elixir.ts server-side.)
+  'phoenix', 'plug', 'surface', 'ash', 'liveview',
+  // C# / .NET (informational for the UI; all route to csharp.ts server-side.)
+  'aspnet', 'blazor', 'signalr', 'orleans', 'nancy',
+  'masstransit', 'umbraco', 'grpc', 'orchard',
+  'servicestack', 'abp', 'wcf',
   // SPA
   'react', 'vue', 'angular', 'svelte', 'solid', 'preact', 'lit',
   // Legacy
@@ -134,6 +162,24 @@ export function ProjectCreatePage() {
    * pick — it works for any JS project that has a `start` script.
    */
   const framework = createState<Framework>('auto');
+  /**
+   * Per-engine version selection (e.g. node '22', python '3.12'). Curated
+   * only — options come from ENGINE_VERSIONS[engine]. Default per engine
+   * comes from DEFAULT_ENGINE_VERSION. Auto-detection reads engines.node
+   * from package.json (node only in v1); non-JS engines keep the default.
+   *
+   * Initialized to DEFAULT_ENGINE_VERSION.node because the engine state
+   * defaults to 'node'. Whenever engine changes (user pick or detection),
+   * onEngineChanged / detection flows reset this to the new engine's default.
+   */
+  const engineVersion = createState<string>(DEFAULT_ENGINE_VERSION.node);
+  /**
+   * Mirror of engineTouched/frameworkTouched for the version dropdown. When
+   * false, detection wins on each fresh pick (zip / git verify / repo pick).
+   * Flipping to true on user override sticks the choice until the next
+   * fresh project pick resets it.
+   */
+  const engineVersionTouched = createState(false);
   const error = createState('');
   const loading = createState(false);
 
@@ -301,6 +347,7 @@ export function ProjectCreatePage() {
     // engine, same semantic as onFileSelected / onVerifyGit.
     engineTouched.value = false;
     frameworkTouched.value = false;
+    engineVersionTouched.value = false;
     if (repoPick.private) return;
     // Kick off the same shallow-clone inspection the Git clone tab uses.
     // Server's inspect-git doesn't care that the URL came from GitHub's
@@ -332,6 +379,7 @@ export function ProjectCreatePage() {
     pickedInstall.value = SKIP_INSTALL;
     engineTouched.value = false;
     frameworkTouched.value = false;
+    engineVersionTouched.value = false;
     if (repoPick.private) return;
     void inspectRepoForImport('gitlab', repoPick.fullName);
   }
@@ -360,6 +408,7 @@ export function ProjectCreatePage() {
     pickedInstall.value = SKIP_INSTALL;
     engineTouched.value = false;
     frameworkTouched.value = false;
+    engineVersionTouched.value = false;
     if (repoPick.private) return;
     void inspectRepoForImport('bitbucket', repoPick.fullName);
   }
@@ -411,9 +460,17 @@ export function ProjectCreatePage() {
       }
       // Same pattern for framework — detection wins unless the user
       // explicitly picked one. Falls back to 'auto' when detection returns
-      // null (no rule matched).
+      // null (no rule matched). Server-side detectFramework already ran with
+      // composer.json (PHP) — using result.framework avoids redoing it client-
+      // side where we don't have composer.json parsed.
       if (!frameworkTouched.value) {
-        framework.value = detectFramework(result.packageJson, result.files) ?? 'auto';
+        framework.value = result.framework ?? 'auto';
+      }
+      // Version detection ran server-side (inspector reads engines.node from
+      // package.json — node only in v1). Falls back to the engine's default
+      // when null. Respects engineVersionTouched so explicit user picks win.
+      if (!engineVersionTouched.value) {
+        engineVersion.value = result.engineVersion ?? DEFAULT_ENGINE_VERSION[engine.value];
       }
       // Default branch from `git ls-remote --symref` is authoritative —
       // matches what the provider's API returned (repoPick.defaultBranch)
@@ -452,17 +509,47 @@ export function ProjectCreatePage() {
 
   function onEngineChanged(next: Engine) {
     engine.value = next;
+    // The old version is almost certainly invalid for the new engine (node's
+    // '22' isn't a valid python version, etc.) — reset to the new engine's
+    // default. We DON'T mark engineVersionTouched here: the user changed
+    // engine, not version, so a subsequent fresh pick can re-detect version
+    // for the new engine. (Detection respects engineVersionTouched.)
+    engineVersion.value = DEFAULT_ENGINE_VERSION[next];
     engineTouched.value = true;
+  }
+
+  /**
+   * User picked a specific version from the dropdown. Mark touched so
+   * subsequent re-detection (zip pick / git verify / repo pick) doesn't
+   * clobber the explicit choice — mirrors onEngineChanged /
+   * onFrameworkChanged semantics.
+   */
+  function onEngineVersionChanged(next: string) {
+    engineVersion.value = next;
+    engineVersionTouched.value = true;
   }
 
   /**
    * Mirror of onEngineChanged for the framework dropdown. Marking touched
    * suppresses auto-detection on subsequent picks — the user explicitly
    * chose, and we respect that until the next fresh project pick.
+   *
+   * Side-effect: when the picked framework is engine-coupled (PHP/Python
+   * frameworks), snap engine to that framework's default via
+   * `defaultEngineForFramework`. Saves a second dropdown pick for the common
+   * case (Laravel → PHP, Django → Python). 'auto' leaves engine alone.
+   * onEngineChanged also resets the version, so the version dropdown stays
+   * consistent with the new engine. We DON'T set frameworkTouched before
+   * calling defaultEngineForFramework because the version reset inside
+   * onEngineChanged respects engineVersionTouched, not frameworkTouched.
    */
   function onFrameworkChanged(next: Framework) {
     framework.value = next;
     frameworkTouched.value = true;
+    const defaultEngine = defaultEngineForFramework(next);
+    if (defaultEngine && defaultEngine !== engine.value) {
+      onEngineChanged(defaultEngine);
+    }
   }
 
   async function onFileSelected(e: Event) {
@@ -499,6 +586,7 @@ export function ProjectCreatePage() {
     name.value = '';
     engineTouched.value = false;
     frameworkTouched.value = false;
+    engineVersionTouched.value = false;
 
     // Run inspection BEFORE revealing the form. This way, when the name
     // input + engine select render, they read the detected values from
@@ -508,6 +596,7 @@ export function ProjectCreatePage() {
     let detectedEngine: Engine | null = null;
     let detectedFramework: Framework | null = null;
     let detectedScriptsMap: Record<string, string> = {};
+    let detectedVersion: string | null = null;
     try {
       const inspection = await inspectZip(bytes);
       if (
@@ -518,7 +607,19 @@ export function ProjectCreatePage() {
         detectedName = inspection.packageJson['name'].trim();
       }
       detectedEngine = detectEngine(inspection.packageJson, inspection.files);
-      detectedFramework = detectFramework(inspection.packageJson, inspection.files);
+      detectedFramework = detectFramework(inspection.packageJson, inspection.files, {
+        composer: inspection.composerJson,
+        python: parsePythonDeps(inspection.requirementsTxt, inspection.pyprojectToml),
+        go: parseGoDeps(inspection.goMod),
+        java: parseJavaDeps(inspection.pomXml, inspection.buildGradle),
+        ruby: parseRubyDeps(inspection.gemfile),
+        elixir: parseElixirDeps(inspection.mixExs),
+        csharp: parseCsharpDeps(inspection.csproj),
+      });
+      // Version detection mirrors server-side detectEngineVersion. Null for
+      // non-node engines or when engines.node isn't set; we fall back to
+      // DEFAULT_ENGINE_VERSION below.
+      detectedVersion = detectEngineVersion(detectedEngine ?? 'node', inspection.packageJson);
       // Pull scripts out of package.json for the inline preview. Server-side
       // does the same extraction at upload time; this just lets the user
       // see what we recognized before they hit Create.
@@ -540,6 +641,10 @@ export function ProjectCreatePage() {
     // when detection returns null — keeps the dropdown on a sensible value
     // even for projects with no recognized framework markers.
     framework.value = detectedFramework ?? 'auto';
+    // Version falls back to the (possibly just-detected) engine's default
+    // when detection returns null. engineVersionTouched was reset above so
+    // the next pick can re-detect cleanly.
+    engineVersion.value = detectedVersion ?? DEFAULT_ENGINE_VERSION[detectedEngine ?? 'node'];
     detectedScripts.value = detectedScriptsMap;
     // Seed the editable draft from detection so the user can tweak values
     // or add/remove scripts before creating the project. Mutations to this
@@ -697,6 +802,9 @@ export function ProjectCreatePage() {
         // explicit value wins when both are present.
         framework: framework.value,
         engine: engine.value,
+        // Always send engineVersion so the server-stored value matches what
+        // the dashboard showed. Server validates against ENGINE_VERSIONS.
+        engineVersion: engineVersion.value,
         gitSource: {
           provider: 'github',
           repo: repo.value.trim(),
@@ -754,6 +862,7 @@ export function ProjectCreatePage() {
         name: name.value.trim(),
         framework: framework.value,
         engine: engine.value,
+        engineVersion: engineVersion.value,
         gitSource: {
           provider: 'gitlab',
           repo: repo.value.trim(),
@@ -803,6 +912,7 @@ export function ProjectCreatePage() {
         name: name.value.trim(),
         framework: framework.value,
         engine: engine.value,
+        engineVersion: engineVersion.value,
         gitSource: {
           provider: 'bitbucket',
           repo: repo.value.trim(),
@@ -871,10 +981,17 @@ export function ProjectCreatePage() {
       const detected = detectEngine(result.packageJson, result.files);
       engine.value = detected;
       engineTouched.value = false;
-      // Mirror the engine flow for framework — detect + reset touched so
-      // a subsequent re-verify after URL edit can re-detect cleanly.
-      framework.value = detectFramework(result.packageJson, result.files) ?? 'auto';
+      // Mirror the engine flow for framework — use server-side result.framework
+      // (already ran detectFramework with composer.json for PHP detection) +
+      // reset touched so a subsequent re-verify after URL edit can re-detect
+      // cleanly.
+      framework.value = result.framework ?? 'auto';
       frameworkTouched.value = false;
+      // Version comes from server-side detection (engines.node, node only
+      // in v1). Falls back to the engine's default when null. Reset touched
+      // so a re-verify after URL edit can re-detect cleanly.
+      engineVersion.value = result.engineVersion ?? DEFAULT_ENGINE_VERSION[detected];
+      engineVersionTouched.value = false;
       cloneBranch.value = result.defaultBranch || 'main';
       // Seed scripts editor from package.json. Mirrors onFileSelected.
       const scriptsMap: Record<string, string> = {};
@@ -938,6 +1055,7 @@ export function ProjectCreatePage() {
         name: name.value.trim(),
         framework: framework.value,
         engine: engine.value,
+        engineVersion: engineVersion.value,
         gitSource: {
           provider: 'custom',
           // Server stores the full URL in the repo field; build orchestrator's
@@ -995,10 +1113,12 @@ export function ProjectCreatePage() {
         {
           name: name.value.trim(),
           engine: engine.value,
-          // Pass framework explicitly so server-stored value matches what
-          // the dashboard showed. Server validates against ALLOWED_FRAMEWORKS
-          // and falls back to detectFrameworkFromZip when the param is
-          // missing — but we always send one.
+          // Pass engineVersion + framework explicitly so the server-stored
+          // values match what the dashboard showed. Server validates engine
+          // version against ENGINE_VERSIONS (rejects with 400 on miss) and
+          // re-runs detectEngineVersion / detectFrameworkFromZip when the
+          // params are missing — but we always send them.
+          engineVersion: engineVersion.value,
           framework: framework.value,
           installScript: pickedInstall.value,
           buildScript: pickedBuild.value,
@@ -1023,10 +1143,10 @@ export function ProjectCreatePage() {
     if (tab.value === next) return;
     tab.value = next;
     // Wipe all tabs' state so values don't leak across. We keep `engine`
-    // + `framework` because they're user preferences, not per-tab fields.
-    // We also keep `engineTouched` + `frameworkTouched` for the same
-    // reason — once the user has chosen, we don't second-guess them on
-    // tab switch.
+    // + `framework` + `engineVersion` because they're user preferences, not
+    // per-tab fields. We also keep `engineTouched` + `frameworkTouched` +
+    // `engineVersionTouched` for the same reason — once the user has chosen,
+    // we don't second-guess them on tab switch.
     name.value = '';
     error.value = '';
     selectedRepoFullName.value = null;
@@ -1174,6 +1294,7 @@ export function ProjectCreatePage() {
                     renderImportForm({
                       name,
                       engine,
+                      engineVersion,
                       framework,
                       repo,
                       branch,
@@ -1188,6 +1309,7 @@ export function ProjectCreatePage() {
                       pickedBuild,
                       pickedInstall,
                       onEngineChanged,
+                      onEngineVersionChanged,
                       onFrameworkChanged,
                       onSubmit: onSubmitImport,
                       onAddScriptRow: addScriptRow,
@@ -1213,6 +1335,7 @@ export function ProjectCreatePage() {
           renderCloneForm({
             name,
             engine,
+            engineVersion,
             framework,
             cloneUrl,
             cloneBranch,
@@ -1225,6 +1348,7 @@ export function ProjectCreatePage() {
             error,
             loading,
             onEngineChanged,
+            onEngineVersionChanged,
             onFrameworkChanged,
             onVerify: onVerifyGit,
             onSubmit: onSubmitClone,
@@ -1297,6 +1421,7 @@ export function ProjectCreatePage() {
                     renderGitLabImportForm({
                       name,
                       engine,
+                      engineVersion,
                       framework,
                       repo,
                       branch,
@@ -1311,6 +1436,7 @@ export function ProjectCreatePage() {
                       pickedBuild,
                       pickedInstall,
                       onEngineChanged,
+                      onEngineVersionChanged,
                       onFrameworkChanged,
                       onSubmit: onSubmitGitLabImport,
                       onAddScriptRow: addScriptRow,
@@ -1382,6 +1508,7 @@ export function ProjectCreatePage() {
                     renderBitbucketImportForm({
                       name,
                       engine,
+                      engineVersion,
                       framework,
                       repo,
                       branch,
@@ -1396,6 +1523,7 @@ export function ProjectCreatePage() {
                       pickedBuild,
                       pickedInstall,
                       onEngineChanged,
+                      onEngineVersionChanged,
                       onFrameworkChanged,
                       onSubmit: onSubmitBitbucketImport,
                       onAddScriptRow: addScriptRow,
@@ -1422,6 +1550,7 @@ export function ProjectCreatePage() {
         renderManualForm({
           name,
           engine,
+          engineVersion,
           framework,
           zipFileName,
           zipBytes,
@@ -1433,6 +1562,7 @@ export function ProjectCreatePage() {
           error,
           loading,
           onEngineChanged,
+          onEngineVersionChanged,
           onFrameworkChanged,
           onFileSelected,
           onSubmit: onSubmitManual,
@@ -1530,9 +1660,81 @@ function renderFrameworkField(props: FrameworkFieldProps) {
   );
 }
 
+/**
+ * Props for renderEngineVersionField. Self-contained: caller passes the
+ * engine state cell (for option list), the version state cell (for the
+ * selected value), the framework state cell (to hide when framework is
+ * 'static' — pure nginx, no build stage), and a change handler.
+ */
+interface EngineVersionFieldProps {
+  engine: ReturnType<typeof createState<Engine>>;
+  engineVersion: ReturnType<typeof createState<string>>;
+  framework: ReturnType<typeof createState<Framework>>;
+  onEngineVersionChanged: (next: string) => void;
+  idSuffix: string;
+}
+
+/**
+ * Per-engine version dropdown. Options come from ENGINE_VERSIONS[engine] and
+ * re-render reactively when engine changes (the wrapper subscribes to engine
+ * via a computed that also folds in framework for visibility and
+ * engineVersion for selection — flat reactive on a computed, no nesting).
+ *
+ * Hidden entirely when framework is 'static' (pure nginx serving of pre-built
+ * files — no build stage → no engine version concept).
+ *
+ * Curated-only: options are the allowlist from shared-types. The free-text
+ * alternative would risk image-tag injection in the Dockerfile FROM line.
+ */
+function renderEngineVersionField(props: EngineVersionFieldProps) {
+  const { engine, engineVersion, framework, onEngineVersionChanged, idSuffix } = props;
+  // Single reactive on a computed combining engine + framework + engineVersion.
+  // Engine drives option list, framework drives visibility, engineVersion
+  // drives selection. Flat reactive avoids the dropped-subscription quirk
+  // we'd hit with nested reactive() calls (see renderImportForm's note on
+  // the same pattern).
+  return reactive(
+    computed(
+      [engine, framework, engineVersion],
+      (en, fw, v) => ({ engine: en, framework: fw, version: v })
+    ),
+    (s) => {
+      if (s.framework === 'static') return null;
+      const versions = ENGINE_VERSIONS[s.engine];
+      // Defense in depth: if state ever holds a version not in the curated
+      // list (e.g. user changed engine mid-flight and the reset raced), snap
+      // the displayed selection to the engine's default rather than showing
+      // no selection.
+      const current = versions.includes(s.version)
+        ? s.version
+        : DEFAULT_ENGINE_VERSION[s.engine];
+      return div(
+        { className: 'form__field' },
+        label({ for: `engine-version-${idSuffix}` }, 'Engine version'),
+        select(
+          {
+            id: `engine-version-${idSuffix}`,
+            onchange: (e: Event) => {
+              onEngineVersionChanged((e.target as HTMLSelectElement).value);
+            },
+          },
+          ...versions.map((opt) =>
+            option({ value: opt, selected: opt === current }, opt)
+          )
+        ),
+        p(
+          { className: 'muted form__hint' },
+          'Curated LTS picks per engine. Auto-detected from package.json `engines.node` for node projects (override freely). Defaults to the current LTS.'
+        )
+      );
+    }
+  );
+}
+
 interface ImportFormProps {
   name: ReturnType<typeof createState<string>>;
   engine: ReturnType<typeof createState<Engine>>;
+  engineVersion: ReturnType<typeof createState<string>>;
   framework: ReturnType<typeof createState<Framework>>;
   repo: ReturnType<typeof createState<string>>;
   branch: ReturnType<typeof createState<string>>;
@@ -1551,6 +1753,7 @@ interface ImportFormProps {
   pickedBuild: ReturnType<typeof createState<string>>;
   pickedInstall: ReturnType<typeof createState<string>>;
   onEngineChanged: (next: Engine) => void;
+  onEngineVersionChanged: (next: string) => void;
   onFrameworkChanged: (next: Framework) => void;
   onSubmit: (e: Event) => void;
   onAddScriptRow: () => void;
@@ -1563,6 +1766,7 @@ interface ImportFormProps {
 interface CloneFormProps {
   name: ReturnType<typeof createState<string>>;
   engine: ReturnType<typeof createState<Engine>>;
+  engineVersion: ReturnType<typeof createState<string>>;
   framework: ReturnType<typeof createState<Framework>>;
   cloneUrl: ReturnType<typeof createState<string>>;
   cloneBranch: ReturnType<typeof createState<string>>;
@@ -1575,6 +1779,7 @@ interface CloneFormProps {
   error: ReturnType<typeof createState<string>>;
   loading: ReturnType<typeof createState<boolean>>;
   onEngineChanged: (next: Engine) => void;
+  onEngineVersionChanged: (next: string) => void;
   onFrameworkChanged: (next: Framework) => void;
   onVerify: () => void;
   onSubmit: (e: Event) => void;
@@ -1603,6 +1808,7 @@ function renderCloneForm(props: CloneFormProps) {
   const {
     name,
     engine,
+    engineVersion,
     framework,
     cloneUrl,
     cloneBranch,
@@ -1615,6 +1821,7 @@ function renderCloneForm(props: CloneFormProps) {
     error,
     loading,
     onEngineChanged,
+    onEngineVersionChanged,
     onFrameworkChanged,
     onVerify,
     onSubmit,
@@ -1699,6 +1906,13 @@ function renderCloneForm(props: CloneFormProps) {
                 )
               ),
               renderEngineField({ engine, onEngineChanged, idSuffix: 'clone' }),
+              renderEngineVersionField({
+                engine,
+                engineVersion,
+                framework,
+                onEngineVersionChanged,
+                idSuffix: 'clone',
+              }),
               renderFrameworkField({ framework, onFrameworkChanged, idSuffix: 'clone' }),
               div(
                 { className: 'form__field' },
@@ -1766,6 +1980,7 @@ function renderImportForm(props: ImportFormProps) {
   const {
     name,
     engine,
+    engineVersion,
     framework,
     repo,
     branch,
@@ -1780,6 +1995,7 @@ function renderImportForm(props: ImportFormProps) {
     pickedBuild,
     pickedInstall,
     onEngineChanged,
+    onEngineVersionChanged,
     onFrameworkChanged,
     onSubmit,
     onAddScriptRow,
@@ -1803,6 +2019,13 @@ function renderImportForm(props: ImportFormProps) {
       )
     ),
     renderEngineField({ engine, onEngineChanged, idSuffix: 'import' }),
+    renderEngineVersionField({
+      engine,
+      engineVersion,
+      framework,
+      onEngineVersionChanged,
+      idSuffix: 'import',
+    }),
     renderFrameworkField({ framework, onFrameworkChanged, idSuffix: 'import' }),
     div(
       { className: 'form__field' },
@@ -1900,6 +2123,7 @@ function renderImportForm(props: ImportFormProps) {
 interface GitLabImportFormProps {
   name: ReturnType<typeof createState<string>>;
   engine: ReturnType<typeof createState<Engine>>;
+  engineVersion: ReturnType<typeof createState<string>>;
   framework: ReturnType<typeof createState<Framework>>;
   repo: ReturnType<typeof createState<string>>;
   branch: ReturnType<typeof createState<string>>;
@@ -1918,6 +2142,7 @@ interface GitLabImportFormProps {
   pickedBuild: ReturnType<typeof createState<string>>;
   pickedInstall: ReturnType<typeof createState<string>>;
   onEngineChanged: (next: Engine) => void;
+  onEngineVersionChanged: (next: string) => void;
   onFrameworkChanged: (next: Framework) => void;
   onSubmit: (e: Event) => void;
   onAddScriptRow: () => void;
@@ -1942,6 +2167,7 @@ function renderGitLabImportForm(props: GitLabImportFormProps) {
   const {
     name,
     engine,
+    engineVersion,
     framework,
     repo,
     branch,
@@ -1956,6 +2182,7 @@ function renderGitLabImportForm(props: GitLabImportFormProps) {
     pickedBuild,
     pickedInstall,
     onEngineChanged,
+    onEngineVersionChanged,
     onFrameworkChanged,
     onSubmit,
     onAddScriptRow,
@@ -1977,6 +2204,13 @@ function renderGitLabImportForm(props: GitLabImportFormProps) {
       )
     ),
     renderEngineField({ engine, onEngineChanged, idSuffix: 'gitlab-import' }),
+    renderEngineVersionField({
+      engine,
+      engineVersion,
+      framework,
+      onEngineVersionChanged,
+      idSuffix: 'gitlab-import',
+    }),
     renderFrameworkField({ framework, onFrameworkChanged, idSuffix: 'gitlab-import' }),
     div(
       { className: 'form__field' },
@@ -2059,6 +2293,7 @@ function renderGitLabImportForm(props: GitLabImportFormProps) {
 interface BitbucketImportFormProps {
   name: ReturnType<typeof createState<string>>;
   engine: ReturnType<typeof createState<Engine>>;
+  engineVersion: ReturnType<typeof createState<string>>;
   framework: ReturnType<typeof createState<Framework>>;
   repo: ReturnType<typeof createState<string>>;
   branch: ReturnType<typeof createState<string>>;
@@ -2077,6 +2312,7 @@ interface BitbucketImportFormProps {
   pickedBuild: ReturnType<typeof createState<string>>;
   pickedInstall: ReturnType<typeof createState<string>>;
   onEngineChanged: (next: Engine) => void;
+  onEngineVersionChanged: (next: string) => void;
   onFrameworkChanged: (next: Framework) => void;
   onSubmit: (e: Event) => void;
   onAddScriptRow: () => void;
@@ -2099,6 +2335,7 @@ function renderBitbucketImportForm(props: BitbucketImportFormProps) {
   const {
     name,
     engine,
+    engineVersion,
     framework,
     repo,
     branch,
@@ -2113,6 +2350,7 @@ function renderBitbucketImportForm(props: BitbucketImportFormProps) {
     pickedBuild,
     pickedInstall,
     onEngineChanged,
+    onEngineVersionChanged,
     onFrameworkChanged,
     onSubmit,
     onAddScriptRow,
@@ -2139,6 +2377,13 @@ function renderBitbucketImportForm(props: BitbucketImportFormProps) {
       )
     ),
     renderEngineField({ engine, onEngineChanged, idSuffix: 'bitbucket-import' }),
+    renderEngineVersionField({
+      engine,
+      engineVersion,
+      framework,
+      onEngineVersionChanged,
+      idSuffix: 'bitbucket-import',
+    }),
     renderFrameworkField({ framework, onFrameworkChanged, idSuffix: 'bitbucket-import' }),
     div(
       { className: 'form__field' },
@@ -2221,6 +2466,7 @@ function renderBitbucketImportForm(props: BitbucketImportFormProps) {
 interface ManualFormProps {
   name: ReturnType<typeof createState<string>>;
   engine: ReturnType<typeof createState<Engine>>;
+  engineVersion: ReturnType<typeof createState<string>>;
   framework: ReturnType<typeof createState<Framework>>;
   zipFileName: ReturnType<typeof createState<string>>;
   zipBytes: ReturnType<typeof createState<ArrayBuffer>>;
@@ -2232,6 +2478,7 @@ interface ManualFormProps {
   error: ReturnType<typeof createState<string>>;
   loading: ReturnType<typeof createState<boolean>>;
   onEngineChanged: (next: Engine) => void;
+  onEngineVersionChanged: (next: string) => void;
   onFrameworkChanged: (next: Framework) => void;
   onFileSelected: (e: Event) => void;
   onSubmit: (e: Event) => void;
@@ -2456,6 +2703,7 @@ function renderManualForm(props: ManualFormProps) {
   const {
     name,
     engine,
+    engineVersion,
     framework,
     zipFileName,
     zipBytes,
@@ -2467,6 +2715,7 @@ function renderManualForm(props: ManualFormProps) {
     error,
     loading,
     onEngineChanged,
+    onEngineVersionChanged,
     onFrameworkChanged,
     onFileSelected,
     onSubmit,
@@ -2534,6 +2783,13 @@ function renderManualForm(props: ManualFormProps) {
                 )
               ),
               renderEngineField({ engine, onEngineChanged, idSuffix: 'manual' }),
+              renderEngineVersionField({
+                engine,
+                engineVersion,
+                framework,
+                onEngineVersionChanged,
+                idSuffix: 'manual',
+              }),
               renderFrameworkField({ framework, onFrameworkChanged, idSuffix: 'manual' }),
               // Inline scripts editor — shared with the Git clone tab. The
               // caller owns draftScripts + picker state; the editor just

@@ -1,5 +1,6 @@
 import { type ServerRouter, type ServerRouteContext } from 'elit/server';
 import type { Project, ProjectListResponse, ProjectUpdateRequest, ApiError, Engine } from '@web-deploy/shared-types';
+import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { listProjects, saveProjects } from '../db/projects.ts';
 import {
   requireAuth,
@@ -23,7 +24,7 @@ import { deleteJob } from '@web-deploy/k8s-client';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
 import { config } from '../config.ts';
 import { saveZip, deleteZip, readZip } from '../uploads/storage.ts';
-import { findStripPrefix, extractPackageJsonScripts, detectFrameworkFromZip } from '../uploads/zip-scan.ts';
+import { findStripPrefix, extractPackageJsonScripts, detectFrameworkFromZip, detectEngineVersionFromZip } from '../uploads/zip-scan.ts';
 import { inspectGitRepo, friendlyGitError } from '../uploads/git-scan.ts';
 import { slugify, uniqueSlug } from '../projects/slug.ts';
 import { ensureProjectDnsRecord, deleteProjectDnsRecord } from '../cloudflare/dns.ts';
@@ -85,8 +86,9 @@ async function backfillScriptsIfMissing(project: Project): Promise<Project> {
 /**
  * Frameworks the build orchestrator can deploy. Order mirrors detect-
  * framework.ts SUPPORTED_FRAMEWORKS — 'auto' first, then SSR meta, backend,
- * SPA, legacy. Kept inline (vs. imported from detect-framework.ts) so a typo
- * here is caught at compile time rather than via runtime drift.
+ * PHP, Python, Go, Java, Ruby, Elixir, C#, SPA, legacy. Kept inline (vs.
+ * imported from detect-framework.ts) so a typo here is caught at compile
+ * time rather than via runtime drift.
  */
 const ALLOWED_FRAMEWORKS = [
   'auto',
@@ -96,6 +98,31 @@ const ALLOWED_FRAMEWORKS = [
   'nestjs', 'express', 'fastify', 'hono', 'adonis', 'elysia',
   // SPA
   'react', 'vue', 'angular', 'svelte', 'solid', 'preact', 'lit',
+  // PHP (route to php.ts — all share one Dockerfile, v1 informational)
+  'laravel', 'symfony', 'codeigniter', 'cakephp', 'yii',
+  'laminas', 'phalcon', 'fuelphp', 'slim', 'lumen',
+  'flight', 'fatfree', 'klein', 'mezzio', 'spiral',
+  'swoole', 'wordpress', 'drupal', 'joomla',
+  // Python (route to python.ts — all share one Dockerfile, v1 informational)
+  'fastapi', 'django', 'flask', 'starlette', 'sanic',
+  'falcon', 'litestar', 'quart', 'pyramid', 'bottle',
+  // Go (route to go.ts — all share one Dockerfile)
+  'gin', 'echo', 'fiber', 'chi', 'gorilla',
+  'beego', 'buffalo', 'revel', 'goa', 'huma',
+  'httprouter', 'encore', 'atreugo', 'gofr',
+  // Java (route to java.ts — all share one Dockerfile)
+  'spring', 'quarkus', 'micronaut', 'dropwizard', 'vertx',
+  'play', 'javalin', 'struts', 'grails', 'helidon',
+  'spark', 'ratpack', 'jersey', 'wicket',
+  // Ruby (route to ruby.ts — all share one Dockerfile)
+  'rails', 'sinatra', 'hanami', 'roda', 'padrino',
+  'grape', 'camping',
+  // Elixir (route to elixir.ts — all share one Dockerfile)
+  'phoenix', 'plug', 'surface', 'ash', 'liveview',
+  // C# / .NET (route to csharp.ts — all share one Dockerfile)
+  'aspnet', 'blazor', 'signalr', 'orleans', 'nancy',
+  'masstransit', 'umbraco', 'grpc', 'orchard',
+  'servicestack', 'abp', 'wcf',
   // Legacy
   'elit', 'vite', 'static',
 ];
@@ -291,6 +318,19 @@ function isValidEngine(raw: unknown): boolean {
 }
 
 /**
+ * True if `version` is in the curated `ENGINE_VERSIONS` allowlist for the
+ * given engine. Defense against typos AND image-tag injection — without
+ * this check, a malicious `engineVersion: '22; rm -rf /'` would land in
+ * the Dockerfile's FROM line. Curated list guarantees the value is one of
+ * a handful of pre-approved version strings.
+ */
+function isValidEngineVersion(engine: Engine, version: unknown): boolean {
+  if (typeof version !== 'string') return false;
+  const allowed = ENGINE_VERSIONS[engine];
+  return Array.isArray(allowed) && allowed.includes(version);
+}
+
+/**
  * Validate a ProjectUpdateRequest. Returns an error message string on failure,
  * or null on success. Only fields present in the body are checked. Provider
  * is intentionally not mutable.
@@ -308,6 +348,18 @@ function validateUpdate(body: ProjectUpdateRequest | undefined): string | null {
   if (body.engine !== undefined && !isValidEngine(body.engine)) {
     return `engine must be one of: ${ALLOWED_ENGINES.join(', ')}`;
   }
+  // engineVersion validation — only checked when engine is also being set
+  // (or matches the project's existing engine). When the user changes engine,
+  // they must send a version that's valid for the NEW engine; if they omit
+  // engineVersion, we reject so they consciously pick a version for the new
+  // engine rather than silently inheriting an incompatible string.
+  if (body.engineVersion !== undefined) {
+    const engineForCheck = (body.engine as Engine | undefined);
+    if (!engineForCheck || !isValidEngineVersion(engineForCheck, body.engineVersion)) {
+      const list = engineForCheck ? ENGINE_VERSIONS[engineForCheck].join(', ') : '(unknown engine)';
+      return `engineVersion must be one of ${list} for engine "${engineForCheck ?? '?'}"`;
+    }
+  }
   if (body.branch !== undefined) {
     if (typeof body.branch !== 'string' || !body.branch.trim()) return 'branch must be a non-empty string';
   }
@@ -316,8 +368,8 @@ function validateUpdate(body: ProjectUpdateRequest | undefined): string | null {
   }
   const keys = Object.keys(body);
   for (const k of keys) {
-    if (!['name', 'framework', 'engine', 'branch', 'repo'].includes(k)) {
-      return `unknown field "${k}" — only name, framework, engine, branch, repo are mutable`;
+    if (!['name', 'framework', 'engine', 'engineVersion', 'branch', 'repo'].includes(k)) {
+      return `unknown field "${k}" — only name, framework, engine, engineVersion, branch, repo are mutable`;
     }
   }
   return null;
@@ -375,6 +427,20 @@ export function registerProjectRoutes(api: ServerRouter): void {
       body.engine && isValidEngine(body.engine)
         ? (body.engine as string).toLowerCase() as Engine
         : 'node';
+    // Engine version: validate against curated list when provided. Reject
+    // early on invalid — unlike engine, we DO 400 here because silently
+    // falling back to a default version when the user explicitly typed one
+    // would mask typos that the UI's dropdown prevents. Default = the
+    // per-engine default when omitted (legacy callers).
+    let engineVersion: string = DEFAULT_ENGINE_VERSION[engine];
+    if (body.engineVersion !== undefined) {
+      if (!isValidEngineVersion(engine, body.engineVersion)) {
+        const list = ENGINE_VERSIONS[engine].join(', ');
+        badRequest(ctx, `engineVersion must be one of: ${list} for engine "${engine}"`);
+        return;
+      }
+      engineVersion = body.engineVersion;
+    }
 
     // Optional scripts fields — sent by the "Git clone" tab when the user
     // picks install/build/start scripts (and optionally edits the map)
@@ -405,6 +471,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       slug,
       framework,
       engine,
+      engineVersion,
       gitSource: body.gitSource ?? { provider: 'github', repo: '', branch: 'main' },
       webhookSecret: generateWebhookSecret(),
       createdAt: new Date().toISOString(),
@@ -490,6 +557,24 @@ export function registerProjectRoutes(api: ServerRouter): void {
       engineRaw && isValidEngine(engineRaw)
         ? (engineRaw as Engine)
         : 'node';
+    // Engine version query param — validated against ENGINE_VERSIONS[engine].
+    // Falls back to detection from package.json's `engines.node` (node only,
+    // v1), then to DEFAULT_ENGINE_VERSION[engine] when neither produces a value.
+    const engineVersionRaw = url.searchParams.get('engineVersion') ?? '';
+    let engineVersion: string;
+    if (engineVersionRaw && isValidEngineVersion(engine, engineVersionRaw)) {
+      engineVersion = engineVersionRaw;
+    } else {
+      // If the user sent an invalid version, reject rather than silently
+      // falling back — UI's dropdown prevents this but we still 400 to
+      // surface bugs in API callers (CLI/scripts).
+      if (engineVersionRaw && !isValidEngineVersion(engine, engineVersionRaw)) {
+        const list = ENGINE_VERSIONS[engine].join(', ');
+        badRequest(ctx, `engineVersion must be one of: ${list} for engine "${engine}"`);
+        return;
+      }
+      engineVersion = DEFAULT_ENGINE_VERSION[engine];
+    }
     // Framework query param — validated against ALLOWED_FRAMEWORKS. Falls
     // back to auto-detection from the zip's package.json when not provided
     // or invalid. Auto-detection runs after we read the bytes below.
@@ -536,6 +621,15 @@ export function registerProjectRoutes(api: ServerRouter): void {
       frameworkExplicit ??
       detectFrameworkFromZip(bytes, zipStripPrefix) ??
       'auto';
+    // Engine version: when no explicit ?engineVersion= was sent (or it was
+    // invalid + we didn't 400 above), try to detect from package.json's
+    // `engines.node`. Only node is supported in v1 — for other engines the
+    // detect call returns null and we keep the DEFAULT_ENGINE_VERSION already
+    // assigned above.
+    if (!engineVersionRaw) {
+      const detectedVersion = detectEngineVersionFromZip(bytes, zipStripPrefix, engine);
+      if (detectedVersion) engineVersion = detectedVersion;
+    }
     const startScriptDefault = detectedScripts.start
       ? 'start'
       : Object.keys(detectedScripts).sort()[0] ?? 'start';
@@ -627,6 +721,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       ),
       framework,
       engine,
+      engineVersion,
       sourceKind: 'zip',
       zipUploadedAt: now,
       zipStripPrefix,
@@ -844,14 +939,27 @@ export function registerProjectRoutes(api: ServerRouter): void {
       notFound(ctx, `project ${id} not found`);
       return;
     }
+    // Resolve engine + engineVersion together (PUT comment above explains
+    // the rationale — engine swap invalidates the previous version).
+    const patchedEngine: Engine =
+      body!.engine !== undefined
+        ? (body!.engine as string).toLowerCase() as Engine
+        : (existing.engine ?? 'node');
+    let patchedEngineVersion: string;
+    if (body!.engineVersion !== undefined) {
+      patchedEngineVersion = body!.engineVersion;
+    } else if (body!.engine !== undefined) {
+      patchedEngineVersion = DEFAULT_ENGINE_VERSION[patchedEngine];
+    } else {
+      patchedEngineVersion = existing.engineVersion ?? DEFAULT_ENGINE_VERSION[patchedEngine];
+    }
+
     const updated: Project = {
       ...existing,
       name: body!.name?.trim() ?? existing.name,
       framework: body!.framework ?? existing.framework,
-      engine:
-        body!.engine !== undefined
-          ? (body!.engine as string).toLowerCase() as Engine
-          : existing.engine,
+      engine: patchedEngine,
+      engineVersion: patchedEngineVersion,
       gitSource: {
         provider: existing.gitSource.provider,
         repo: body!.repo?.trim() ?? existing.gitSource.repo,
@@ -864,6 +972,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     if (body!.name !== undefined) fieldsChanged.push('name');
     if (body!.framework !== undefined) fieldsChanged.push('framework');
     if (body!.engine !== undefined) fieldsChanged.push('engine');
+    if (body!.engineVersion !== undefined) fieldsChanged.push('engineVersion');
     if (body!.branch !== undefined) fieldsChanged.push('branch');
     if (body!.repo !== undefined) fieldsChanged.push('repo');
     void appendEvent({
@@ -1009,6 +1118,26 @@ export function registerProjectRoutes(api: ServerRouter): void {
       notFound(ctx, `project ${id} not found`);
       return;
     }
+    // Resolve the final engine + engineVersion together — engine swap
+    // invalidates the previous version (node's '22' isn't valid for python).
+    // When the body sends engine without engineVersion, default to the new
+    // engine's curated default. When the body sends engineVersion alone, it
+    // must match the existing engine's allowlist.
+    const finalEngine: Engine = body.engine && isValidEngine(body.engine)
+      ? (body.engine as string).toLowerCase() as Engine
+      : (existing.engine ?? 'node');
+    let finalEngineVersion: string;
+    if (body.engineVersion !== undefined && isValidEngineVersion(finalEngine, body.engineVersion)) {
+      finalEngineVersion = body.engineVersion;
+    } else if (body.engine !== undefined) {
+      // Engine changed (or user just didn't send a version) — use the
+      // new engine's default. Existing version is presumed invalid.
+      finalEngineVersion = DEFAULT_ENGINE_VERSION[finalEngine];
+    } else {
+      // Neither field touched — preserve existing (or backfill default).
+      finalEngineVersion = existing.engineVersion ?? DEFAULT_ENGINE_VERSION[finalEngine];
+    }
+
     const updated: Project = {
       id: existing.id,
       createdAt: existing.createdAt,
@@ -1021,9 +1150,8 @@ export function registerProjectRoutes(api: ServerRouter): void {
       // so the constraint holds without waiting for backfill to run.
       slug: existing.slug ?? slugify(body.name),
       framework: body.framework?.trim() || existing.framework,
-      engine: body.engine && isValidEngine(body.engine)
-        ? (body.engine as string).toLowerCase() as Engine
-        : existing.engine,
+      engine: finalEngine,
+      engineVersion: finalEngineVersion,
       gitSource: body.gitSource ?? existing.gitSource,
       webhookSecret: existing.webhookSecret ?? generateWebhookSecret(),
       ownerId: existing.ownerId,
@@ -1081,6 +1209,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
         k8sTornDown: summary.k8sTornDown,
         jobsDeleted: summary.jobsDeleted,
         harborRepoDeleted: summary.harborRepoDeleted,
+        ...(summary.harborError ? { harborError: summary.harborError } : {}),
       },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.delete:', err));
@@ -1114,6 +1243,8 @@ interface CascadeSummary {
   jobsDeleted: number;
   /** True if Harbor image repository was deleted (or already gone). False if API call failed. */
   harborRepoDeleted: boolean;
+  /** Diagnostic from a failed Harbor delete (truncated). Absent on success. */
+  harborError?: string;
 }
 
 async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> {
@@ -1149,14 +1280,24 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
   // so disk space is reclaimed. Idempotent: 404 is treated as success. Errors
   // are caught + logged so a broken Harbor doesn't block the rest of the
   // cascade — same fault-tolerance pattern as the k8s teardowns above.
+  // The error message is captured into the cascade summary so the audit log
+  // shows WHY it failed (TLS trust, wrong URL, transient net) instead of just
+  // "harborRepoDeleted: false" — a bare false used to mask real config bugs.
   let harborRepoDeleted = false;
+  let harborError: string | undefined;
   await deleteProjectRepository(projectId)
     .then(() => {
       harborRepoDeleted = true;
     })
-    .catch((err) =>
-      console.error(`[projects] deleteProjectRepository ${projectId}:`, err)
-    );
+    .catch((err) => {
+      const cause = (err as { cause?: { message?: string } }).cause?.message;
+      harborError = [err.message, cause].filter(Boolean).join(' / ').slice(0, 240);
+      console.error(
+        `[projects] deleteProjectRepository ${projectId}:`,
+        err,
+        cause ? `(cause: ${cause})` : ''
+      );
+    });
 
   // (BYO custom domains feature removed — no per-domain cert cleanup needed.)
 
@@ -1180,5 +1321,6 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
     k8sTornDown,
     jobsDeleted,
     harborRepoDeleted,
+    ...(harborError ? { harborError } : {}),
   };
 }

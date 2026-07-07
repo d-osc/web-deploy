@@ -89,6 +89,29 @@ export function createBuildJobManifest(input: BuildJobInput): V1Job {
       throw new Error('gitRepo + gitBranch required when sourceKind=git');
     }
     initImage = 'alpine/git:2.45.2';
+    // git-over-HTTPS from inside the k3d cluster is flaky — roughly 1 in 5
+    // attempts to a public Git host (GitHub/GitLab) hit a 21s TCP connect
+    // timeout (SYN packets dropped somewhere on the Docker Desktop / WSL2
+    // path). Wrap every git network call in a retry loop so a single dropped
+    // SYN doesn't kill the build. 5 attempts × (3s, 6s, 9s, 12s) backoff
+    // adds ≤30s on top of the per-attempt 21s timeout — well under the
+    // Job's overall deadline.
+    //
+    // `set -e` stays on: the `if git ...; then break; fi` form swallows the
+    // failed exit code inside the condition, so the loop body runs the
+    // cleanup + sleep. If every attempt fails, the trailing `test` exits 1.
+    const gitRetry = (cmd: string, label: string) => [
+      `n=0`,
+      `while [ $n -lt 5 ]; do`,
+      `  n=$((n + 1))`,
+      `  echo "[${label}] attempt $n/5"`,
+      `  if ${cmd}; then break; fi`,
+      `  echo "[${label}] attempt $n/5 failed — cleaning and retrying"`,
+      `  rm -rf /workspace/.git /workspace/* 2>/dev/null || true`,
+      `  [ $n -lt 5 ] && sleep $((n * 3))`,
+      `done`,
+      `test -d /workspace/.git || { echo "[${label}] all 5 attempts failed"; exit 1; }`,
+    ].join('\n');
     // When gitSha is provided (PR previews), use init+fetch+checkout so we
     // get the exact commit even if it's not on the default branch.
     // Otherwise a shallow branch clone is faster.
@@ -98,14 +121,26 @@ export function createBuildJobManifest(input: BuildJobInput): V1Job {
           `git init /workspace`,
           'cd /workspace',
           `git remote add origin ${input.gitRepo}`,
-          `git fetch --depth=1 origin ${input.gitSha}`,
+          // fetch with retry — same flakiness as clone, same loop.
+          `n=0`,
+          `while [ $n -lt 5 ]; do`,
+          `  n=$((n + 1))`,
+          `  echo "[fetch] attempt $n/5"`,
+          `  if git fetch --depth=1 origin ${input.gitSha}; then break; fi`,
+          `  echo "[fetch] attempt $n/5 failed — retrying"`,
+          `  [ $n -lt 5 ] && sleep $((n * 3))`,
+          `done`,
+          `git rev-parse --verify "FETCH_HEAD^{commit}" >/dev/null || { echo "[fetch] all 5 attempts failed"; exit 1; }`,
           'git checkout FETCH_HEAD',
           `echo '${dockerfileB64}' | base64 -d > /workspace/Dockerfile`,
           'ls -la /workspace',
         ].join('\n')
       : [
           'set -e',
-          `git clone --depth=1 --branch=${input.gitBranch} ${input.gitRepo} /workspace`,
+          gitRetry(
+            `git clone --depth=1 --branch=${input.gitBranch} ${input.gitRepo} /workspace`,
+            'clone'
+          ),
           `echo '${dockerfileB64}' | base64 -d > /workspace/Dockerfile`,
           'ls -la /workspace',
         ].join('\n');
@@ -123,7 +158,12 @@ export function createBuildJobManifest(input: BuildJobInput): V1Job {
       },
     },
     spec: {
-      backoffLimit: 0,
+      // Pod-level retry as a safety net on top of the in-container git retry
+      // loop. The git retry handles transient TCP drops (~20% of clones from
+      // inside k3d); backoffLimit handles rarer persistent failures (e.g.
+      // kaniko OOMs, registry hiccups). 2 retries = up to 3 attempts total,
+      // with K8s's exponential backoff (10s, then ~1m40s) between them.
+      backoffLimit: 2,
       ttlSecondsAfterFinished: 3600,
       template: {
         spec: {

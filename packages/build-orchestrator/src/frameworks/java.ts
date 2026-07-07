@@ -21,9 +21,10 @@
  * surprises for native JNI libraries (rocksdb, netty-tcnative).
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function javaDockerfile(): string {
+export function javaDockerfile(version: string = DEFAULT_ENGINE_VERSION.java): string {
   return `# ─── Build stage ──────────────────────────────────────────────────────
 # Use Maven by default. If the project has build.gradle instead of pom.xml,
 # this stage fails fast — handled by the alternative build-gradle stage below.
@@ -31,7 +32,7 @@ export function javaDockerfile(): string {
 # run BOTH stages and COPY from whichever produced output. Wasteful but
 # portable — saves the user from having to declare their build tool.
 
-FROM maven:3.9-eclipse-temurin-21 AS build-maven
+FROM maven:3.9-eclipse-temurin-${version} AS build-maven
 WORKDIR /src
 COPY pom.xml ./
 # Download deps first for layer caching.
@@ -41,7 +42,7 @@ RUN mvn -B clean package -DskipTests \\
     && mv target/*-SNAPSHOT.jar /build-maven.jar 2>/dev/null \\
     || mv target/*.jar /build-maven.jar
 
-FROM gradle:8-jdk21 AS build-gradle
+FROM gradle:8-jdk${version} AS build-gradle
 WORKDIR /src
 COPY gradlew* build.gradle* settings.gradle* ./
 COPY gradle ./gradle
@@ -52,7 +53,7 @@ RUN if [ -f gradlew ]; then chmod +x gradlew && ./gradlew bootJar -x test --no-d
     || echo "no gradle build output"
 
 # ─── Runtime stage ─────────────────────────────────────────────────────
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:${version}-jre-jammy
 
 RUN apt-get update && apt-get install -y --no-install-recommends socat curl ca-certificates \\
     && rm -rf /var/lib/apt/lists/*

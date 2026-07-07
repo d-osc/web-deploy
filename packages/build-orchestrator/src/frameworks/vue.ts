@@ -26,8 +26,8 @@
 import type { Engine } from '@web-deploy/shared-types';
 import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-export function vueDockerfile(engine: Engine = 'node'): string {
-  return `${engineBuildStage(engine)}
+export function vueDockerfile(engine: Engine = 'node', version?: string): string {
+  return `${engineBuildStage(engine, version)}
 
 # Build. Vue CLI + Vite both output to /app/dist by convention. Find the
 # index.html and normalize to /app/_spa-out/ for the runtime stage.

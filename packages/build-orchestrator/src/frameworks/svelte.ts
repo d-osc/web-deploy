@@ -22,8 +22,8 @@
 import type { Engine } from '@web-deploy/shared-types';
 import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-export function svelteDockerfile(engine: Engine = 'node'): string {
-  return `${engineBuildStage(engine)}
+export function svelteDockerfile(engine: Engine = 'node', version?: string): string {
+  return `${engineBuildStage(engine, version)}
 
 RUN OUTDIR=$(find /app -maxdepth 2 -type f -name index.html \\
     -path '*/dist/*' \\

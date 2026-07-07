@@ -23,11 +23,12 @@
  * forwarding needed.
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function goDockerfile(): string {
+export function goDockerfile(version: string = DEFAULT_ENGINE_VERSION.go): string {
   return `# ─── Build stage ──────────────────────────────────────────────────────
-FROM golang:1.22-alpine AS builder
+FROM golang:${version}-alpine AS builder
 
 WORKDIR /src
 

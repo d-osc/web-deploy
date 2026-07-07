@@ -44,6 +44,14 @@ export interface StartBuildInput {
    * still uses it to pick node/bun/deno variants. Defaults to 'node'.
    */
   engine?: Engine;
+  /**
+   * Engine version (e.g. '22' for node, '1' for bun, '3.12' for python).
+   * Substitutes into every FROM line's image tag. Defaults to
+   * `DEFAULT_ENGINE_VERSION[engine]` inside each factory when undefined —
+   * legacy callers (and legacy projects without an `engineVersion` field)
+   * still build, just on the per-engine default version.
+   */
+  engineVersion?: string;
   /** Optional commit sha to pin the checkout (git source only). Used for PR previews. */
   gitSha?: string;
   /**
@@ -119,7 +127,7 @@ function injectBuildArgs(dockerfile: string, vars: Record<string, string>): stri
 export async function startBuild(input: StartBuildInput): Promise<StartBuildResult> {
   const engine = input.engine ?? 'node';
   const sourceKind: ProjectSourceKind = input.sourceKind ?? 'git';
-  const baseDockerfile = getDockerfile(input.framework, engine, {
+  const baseDockerfile = getDockerfile(input.framework, engine, input.engineVersion, {
     customScripts: input.customScripts,
     buildScript: input.buildScript,
     installScript: input.installScript,

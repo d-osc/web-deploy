@@ -18,8 +18,8 @@
 import type { Engine } from '@web-deploy/shared-types';
 import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-export function viteDockerfile(engine: Engine = 'node'): string {
-  return `${engineBuildStage(engine)}
+export function viteDockerfile(engine: Engine = 'node', version?: string): string {
+  return `${engineBuildStage(engine, version)}
 
 # Vite outputs to /app/dist by convention. Normalize to /app/_spa-out.
 RUN if [ -d /app/dist ]; then \\

@@ -28,12 +28,13 @@
  * Public URL: Nuxt reads `NUXT_PUBLIC_SITE_URL` (or runtimeConfig) for
  * absolute URLs (sitemaps, OG tags). Users set this via the env-var UI.
  */
-import type { Engine } from '@web-deploy/shared-types';
+import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
 import { installWrapperLines } from './start-wrapper.ts';
 
-export function nuxtDockerfile(engine: Engine = 'node'): string {
+export function nuxtDockerfile(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
-    return `FROM oven/bun:1-alpine
+    const v = version ?? DEFAULT_ENGINE_VERSION.bun;
+    return `FROM oven/bun:${v}-alpine
 WORKDIR /app
 
 COPY package*.json bun.lock* ./
@@ -60,16 +61,17 @@ CMD ["/usr/local/bin/start-wrapper.sh", "bun", ".output/server/index.mjs"]
   }
 
   if (engine === 'deno') {
+    const v = version ?? DEFAULT_ENGINE_VERSION.deno;
     // Requires the project to ship a deno.json with `build` + `start` tasks.
     // Nitro's `deno-server` preset produces a deno-compatible entry under
     // .output/server/index.ts — `deno task start` typically wraps
     // `deno run --allow-net .output/server/index.ts`.
-    return `FROM denoland/deno:latest AS build
+    return `FROM denoland/deno:${v} AS build
 WORKDIR /app
 COPY . .
 RUN deno task build
 
-FROM denoland/deno:latest
+FROM denoland/deno:${v}
 WORKDIR /app
 COPY --from=build /app /app
 
@@ -84,7 +86,8 @@ CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
   }
 
   // Default: node.
-  return `FROM node:20-alpine
+  const v = version ?? DEFAULT_ENGINE_VERSION.node;
+  return `FROM node:${v}-alpine
 WORKDIR /app
 
 COPY package*.json ./

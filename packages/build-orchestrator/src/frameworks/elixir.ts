@@ -14,7 +14,7 @@
  * the entrypoint is a specific child app, or for running Distillery/
  * Elixir releases instead of `mix phx.server`.
  *
- * Image: `elixir:1.16-slim` (Debian). Slim over alpine because BEAM's
+ * Image: `elixir:${version}-slim` (Debian). Slim over alpine because BEAM's
  * HiPE support + many NIFs (rustler-based ones, in particular) link
  * against glibc; alpine + musl produces segfaults in some NIFs.
  *
@@ -24,10 +24,11 @@
  * already 4000, no socat forwarding is needed.
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function elixirDockerfile(): string {
-  return `FROM elixir:1.16-slim
+export function elixirDockerfile(version: string = DEFAULT_ENGINE_VERSION.elixir): string {
+  return `FROM elixir:${version}-slim
 
 WORKDIR /app
 

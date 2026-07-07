@@ -12,7 +12,7 @@
  *
  * Procfile override takes precedence for all of the above.
  *
- * Image: `ruby:3.3-slim` (Debian). Slim over alpine because some gem
+ * Image: `ruby:${version}-slim` (Debian). Slim over alpine because some gem
  * extensions (nokogiri, pg, mysql2) need glibc + system libraries. We
  * install build-essential + libpq-dev as a baseline; project-specific
  * system deps (e.g. libsqlite3-dev) require a custom layer — users add via
@@ -20,10 +20,11 @@
  * "system packages" feature).
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function rubyDockerfile(): string {
-  return `FROM ruby:3.3-slim
+export function rubyDockerfile(version: string = DEFAULT_ENGINE_VERSION.ruby): string {
+  return `FROM ruby:${version}-slim
 
 WORKDIR /app
 

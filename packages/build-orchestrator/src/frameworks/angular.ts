@@ -28,8 +28,8 @@
 import type { Engine } from '@web-deploy/shared-types';
 import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-export function angularDockerfile(engine: Engine = 'node'): string {
-  return `${engineBuildStage(engine)}
+export function angularDockerfile(engine: Engine = 'node', version?: string): string {
+  return `${engineBuildStage(engine, version)}
 
 # Build. Angular's output dir is project-name-dependent:
 #   /app/dist/<project>/browser/   (Angular 17+ application builder)

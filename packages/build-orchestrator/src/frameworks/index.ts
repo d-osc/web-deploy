@@ -44,7 +44,7 @@ export interface DockerfileOptions {
   startScript?: string;
 }
 
-type DockerfileFn = (engine?: Engine, opts?: DockerfileOptions) => string;
+type DockerfileFn = (engine?: Engine, version?: string, opts?: DockerfileOptions) => string;
 
 /**
  * Registry of named, hand-written Dockerfiles per framework. Projects created
@@ -103,8 +103,8 @@ const REGISTRY: Record<string, DockerfileFn> = {
 };
 
 /**
- * Resolve the Dockerfile for a framework × engine pair. Returns null for
- * completely unknown frameworks (caller surfaces the error).
+ * Resolve the Dockerfile for a framework × engine × version tuple. Returns
+ * null for completely unknown frameworks (caller surfaces the error).
  *
  * Empty/undefined framework resolves to `auto` (the universal engine path),
  * so callers don't need to special-case missing framework values.
@@ -114,9 +114,11 @@ const REGISTRY: Record<string, DockerfileFn> = {
  *      factory. These ignore `framework` entirely — non-JS v1 has no
  *      framework concept (Django vs Flask, Rails vs Sinatra, Phoenix vs
  *      Plug all share one Dockerfile; Procfile handles specialization).
+ *      `version` is forwarded to the factory for image-tag substitution.
  *   2. JS engines (node/bun/deno) → framework registry. Legacy framework
  *      names (static/vite/elit/next) still get their specialized Dockerfile;
  *      empty/auto goes through `auto`, which branches on engine.
+ *      `version` is forwarded for FROM-line substitution (e.g. node:22-alpine).
  *
  * `opts` (customScripts/buildScript/startScript) is consumed only by the
  * auto framework Dockerfile — legacy frameworks accept it for type-uniformity
@@ -125,6 +127,7 @@ const REGISTRY: Record<string, DockerfileFn> = {
 export function getDockerfile(
   framework: string | undefined | null,
   engine: Engine = 'node',
+  version?: string,
   opts?: DockerfileOptions
 ): string | null {
   // Non-JS engines: 1:1 engine → factory mapping. The Procfile + per-
@@ -132,19 +135,19 @@ export function getDockerfile(
   // Spring vs Quarkus, etc.) without a framework registry.
   switch (engine) {
     case 'python':
-      return pythonDockerfile();
+      return pythonDockerfile(version);
     case 'go':
-      return goDockerfile();
+      return goDockerfile(version);
     case 'ruby':
-      return rubyDockerfile();
+      return rubyDockerfile(version);
     case 'php':
-      return phpDockerfile();
+      return phpDockerfile(version);
     case 'java':
-      return javaDockerfile();
+      return javaDockerfile(version);
     case 'csharp':
-      return csharpDockerfile();
+      return csharpDockerfile(version);
     case 'elixir':
-      return elixirDockerfile();
+      return elixirDockerfile(version);
     default:
       // JS engines fall through to the framework registry.
       break;
@@ -158,7 +161,7 @@ export function getDockerfile(
   // The downside: a typo silently runs as a node app. Acceptable trade-off
   // given the framework field is going away from the UI anyway.
   const fn = REGISTRY[key] ?? autoDockerfile;
-  return fn(engine, opts);
+  return fn(engine, version, opts);
 }
 
 export function supportedFrameworks(): string[] {

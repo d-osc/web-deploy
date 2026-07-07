@@ -29,6 +29,20 @@ const HARBOR_PASS = process.env.HARBOR_PASS ?? 'Harbor12345';
 const HARBOR_API_URL = process.env.HARBOR_API_URL ?? `http://${HARBOR_HOST}`;
 
 /**
+ * One-time diagnostic printed when the harbor module first loads. Helps
+ * debug `UNABLE_TO_VERIFY_LEAF_SIGNATURE` errors — if NODE_EXTRA_CA_CERTS
+ * is unset here but the URL is HTTPS-with-mkcert, that's the smoking gun.
+ * Reads a snapshot of the env at module load (not lazy) so the log captures
+ * the state at server boot, not at first fetch.
+ */
+console.log('[harbor] init:', {
+  HARBOR_API_URL,
+  NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS ?? '(unset)',
+  NODE_OPTIONS: process.env.NODE_OPTIONS ?? '(unset)',
+  nodeVersion: process.version,
+});
+
+/**
  * Delete a project's entire image repository. Removes ALL tags pushed under
  * this project (one per deployment — kaniko pushes to
  * `<host>/<HARBOR_PROJECT>/<projectId>:<deploymentId>`).

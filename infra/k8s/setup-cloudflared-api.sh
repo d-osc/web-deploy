@@ -44,6 +44,12 @@
 #                            APPS_BASE_DOMAIN == CF_ZONE_NAME (e.g. both
 #                            d-osc.com), this is empty and the wildcard
 #                            is *.<zone>.
+#   HARBOR_SUBDOMAIN       — default: harbor. Hostname that fronts the
+#                            in-cluster Harbor registry via the tunnel
+#                            (CF terminates TLS; origin is HTTP harbor-core
+#                            Service). Used by host dev (HARBOR_API_URL)
+#                            and curl-based setup scripts that hit Harbor's
+#                            REST API from outside the cluster.
 #
 # ─── Auto-derive ────────────────────────────────────────────────────────
 # If CF_ZONE_NAME / CF_ACCOUNT_ID / DASHBOARD_SUBDOMAIN / APPS_SUBDOMAIN
@@ -145,9 +151,11 @@ fi
 
 # ─── Optional inputs ─────────────────────────────────────────────────────
 TUNNEL_NAME="${TUNNEL_NAME:-web-deploy}"
+HARBOR_SUBDOMAIN="${HARBOR_SUBDOMAIN:-harbor}"
 
 # Compose the public hostnames — handle the apex case (no apps subdomain).
 DASHBOARD_HOST="${DASHBOARD_SUBDOMAIN}.${CF_ZONE_NAME}"
+HARBOR_HOST="${HARBOR_SUBDOMAIN}.${CF_ZONE_NAME}"
 if [ -n "${APPS_SUBDOMAIN}" ]; then
   APPS_WILDCARD="*.${APPS_SUBDOMAIN}.${CF_ZONE_NAME}"
 else
@@ -155,8 +163,13 @@ else
 fi
 
 # In-cluster HTTP target for ingress-nginx — every Public Hostname rule
-# points here. ingress-nginx then routes by Host header to the right user-app.
+# (except Harbor) points here. ingress-nginx then routes by Host header to
+# the right user-app.
 INGRESS_TARGET="http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
+# Harbor is NOT behind ingress-nginx — point cloudflared directly at the
+# harbor-core Service in the harbor namespace. HTTP only (no TLS origin);
+# CF terminates TLS at the edge.
+HARBOR_TARGET="http://harbor-core.harbor.svc.cluster.local:80"
 
 API_BASE="https://api.cloudflare.com/client/v4"
 
@@ -334,14 +347,17 @@ echo "    Tunnel token derived (length: ${#TUNNEL_TOKEN})"
 
 # ─── 4. Configure Public Hostname ingress rules ──────────────────────────
 echo "==> Configuring Public Hostname rules"
-# Rule order matters: cloudflared matches top-to-bottom. The dashboard host
-# goes first (more specific), wildcard second, then a catch-all 404. Without
-# the catch-all, unmatched requests would route to the first rule.
+# Rule order matters: cloudflared matches top-to-bottom. Specific hosts
+# (dashboard, harbor) first, then the apps wildcard, then a catch-all 404.
+# Without the catch-all, unmatched requests would route to the first rule.
+# Harbor points at its own Service (not ingress-nginx) because Harbor is in
+# a separate namespace and isn't wired through the nginx ingress.
 INGRESS_BODY=$(cat <<EOF
 {
   "config": {
     "ingress": [
       {"hostname": "${DASHBOARD_HOST}",   "service": "${INGRESS_TARGET}"},
+      {"hostname": "${HARBOR_HOST}",      "service": "${HARBOR_TARGET}"},
       {"hostname": "${APPS_WILDCARD}",    "service": "${INGRESS_TARGET}"},
       {"service": "http_status:404"}
     ],
@@ -357,7 +373,8 @@ if ! echo "$INGRESS_RESP" | grep -q '"success":true'; then
   exit 1
 fi
 echo "    1. ${DASHBOARD_HOST}  → ${INGRESS_TARGET}"
-echo "    2. ${APPS_WILDCARD}   → ${INGRESS_TARGET}"
+echo "    2. ${HARBOR_HOST}     → ${HARBOR_TARGET}"
+echo "    3. ${APPS_WILDCARD}   → ${INGRESS_TARGET}"
 
 # ─── 5. Ensure DNS CNAMEs (dashboard + wildcard) ─────────────────────────
 # CF auto-creates DNS records when you set up Public Hostname rules via the
@@ -372,7 +389,7 @@ echo "    2. ${APPS_WILDCARD}   → ${INGRESS_TARGET}"
 echo "==> Ensuring DNS CNAMEs"
 TUNNEL_CNAME="${TUNNEL_ID}.cfargotunnel.com"
 
-for HOST in "${DASHBOARD_HOST}" "${APPS_WILDCARD}"; do
+for HOST in "${DASHBOARD_HOST}" "${HARBOR_HOST}" "${APPS_WILDCARD}"; do
   # The wildcard `*` in the query string is fine — CF matches it literally
   # as the record's name field.
   EXISTING=$(cf_api GET "/zones/${ZONE_ID}/dns_records?name=${HOST}" || echo "")
@@ -470,6 +487,7 @@ echo "═══ Cloudflare Tunnel fully configured ═════════�
 echo
 echo "Tunnel:    ${TUNNEL_NAME} (ID ${TUNNEL_ID})"
 echo "Dashboard: https://${DASHBOARD_HOST}"
+echo "Harbor:    https://${HARBOR_HOST}  (registry UI + REST API)"
 echo "Stable URLs: https://<slug>.${CF_ZONE_NAME}/  (one DNS record per project)"
 echo "Deploy URLs: https://<sha>-<slug>-<user>.${CF_ZONE_NAME}/  (wildcard rule)"
 echo

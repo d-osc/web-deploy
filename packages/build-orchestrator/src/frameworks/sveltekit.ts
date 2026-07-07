@@ -26,12 +26,13 @@
  *            and use the bun/node branches. Deno runs `deno task start`
  *            which the user must define.
  */
-import type { Engine } from '@web-deploy/shared-types';
+import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
 import { installWrapperLines } from './start-wrapper.ts';
 
-export function sveltekitDockerfile(engine: Engine = 'node'): string {
+export function sveltekitDockerfile(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
-    return `FROM oven/bun:1-alpine
+    const v = version ?? DEFAULT_ENGINE_VERSION.bun;
+    return `FROM oven/bun:${v}-alpine
 WORKDIR /app
 
 COPY package*.json bun.lock* ./
@@ -61,15 +62,16 @@ CMD ["/usr/local/bin/start-wrapper.sh", "bun", "run", "build/index.js"]
   }
 
   if (engine === 'deno') {
+    const v = version ?? DEFAULT_ENGINE_VERSION.deno;
     // Requires the project to ship a deno.json with `build` + `start` tasks.
     // SvelteKit doesn't ship an official deno adapter; users who pick deno
     // must configure adapter-auto + a deno-compatible preset themselves.
-    return `FROM denoland/deno:latest AS build
+    return `FROM denoland/deno:${v} AS build
 WORKDIR /app
 COPY . .
 RUN deno task build
 
-FROM denoland/deno:latest
+FROM denoland/deno:${v}
 WORKDIR /app
 COPY --from=build /app /app
 
@@ -87,7 +89,8 @@ CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
   }
 
   // Default: node.
-  return `FROM node:20-alpine
+  const v = version ?? DEFAULT_ENGINE_VERSION.node;
+  return `FROM node:${v}-alpine
 WORKDIR /app
 
 COPY package*.json ./

@@ -22,8 +22,8 @@
 import type { Engine } from '@web-deploy/shared-types';
 import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-export function elitDockerfile(engine: Engine = 'node'): string {
-  return `${engineBuildStage(engine)}
+export function elitDockerfile(engine: Engine = 'node', version?: string): string {
+  return `${engineBuildStage(engine, version)}
 
 # Elit outputs to /app/dist. Normalize to /app/_spa-out for the runtime stage.
 RUN if [ -d /app/dist ]; then \\

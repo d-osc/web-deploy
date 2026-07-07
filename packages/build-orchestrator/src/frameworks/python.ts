@@ -19,16 +19,17 @@
  * `pip install .`). v1 keeps it simple: install requirements.txt if present,
  * else `pip install .` if pyproject.toml present, else nothing.
  *
- * Image: `python:3.11-slim` (Debian bookworm). Stays under 200 MB with
+ * Image: `python:${version}-slim` (Debian bookworm). Stays under 200 MB with
  * socat + gunicorn + uvicorn layered in. Slim variant over alpine because
  * Python wheels against alpine musl often need rebuilds (no manylinux
  * wheels for musl).
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function pythonDockerfile(): string {
-  return `FROM python:3.11-slim
+export function pythonDockerfile(version: string = DEFAULT_ENGINE_VERSION.python): string {
+  return `FROM python:${version}-slim
 
 # Working dir matches the universal convention — kaniko's build context is
 # /workspace, and the build job's init container lifts the strip-prefixed

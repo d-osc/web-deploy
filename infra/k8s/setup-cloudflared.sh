@@ -72,9 +72,12 @@ else
   echo "  1. Open the tunnel → Public Hostname tab"
   echo "  2. Add a rule for your dashboard hostname:"
   echo "       dashboard.example.com → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
-  echo "  3. Add a wildcard rule for app previews (MUST be last):"
+  echo "  3. Add a rule for the Harbor registry (points at harbor-core Service,"
+  echo "     NOT ingress-nginx — Harbor is in its own namespace):"
+  echo "       harbor.example.com → http://harbor-core.harbor.svc.cluster.local:80"
+  echo "  4. Add a wildcard rule for app previews (MUST be last):"
   echo "       *.apps.example.com → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
-  echo "  4. SSL/TLS → set mode to 'Flexible'"
+  echo "  5. SSL/TLS → set mode to 'Flexible'"
 fi
 echo
 echo "Pod status:"

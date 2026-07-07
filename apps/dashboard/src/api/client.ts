@@ -270,6 +270,13 @@ export const api = {
      */
     framework?: string;
     engine?: Engine;
+    /**
+     * Optional engine version (e.g. '22' for node, '3.12' for python). When
+     * omitted, server falls back to DEFAULT_ENGINE_VERSION[engine]. Must be
+     * in ENGINE_VERSIONS[engine] — server validates and returns 400 otherwise.
+     * Curated-only to prevent image-tag injection.
+     */
+    engineVersion?: string;
     gitSource: { provider: GitProvider; repo: string; branch: string };
     /**
      * Optional script picks + override — only sent from the Git clone tab
@@ -311,6 +318,13 @@ export const api = {
       name: string;
       engine: Engine;
       /**
+       * Optional engine version (e.g. '22' for node). When omitted, server
+       * runs detectEngineVersion from the zip's package.json (engines.node)
+       * and falls back to DEFAULT_ENGINE_VERSION[engine] if absent. Curated
+       * only — must be in ENGINE_VERSIONS[engine] or the server returns 400.
+       */
+      engineVersion?: string;
+      /**
        * Optional framework hint. When omitted, the server auto-detects via
        * detectFrameworkFromZip(bytes, stripPrefix). Pass an explicit value
        * to override detection — same semantic as createProject.framework.
@@ -327,6 +341,7 @@ export const api = {
       name: data.name,
       engine: data.engine,
     });
+    if (data.engineVersion !== undefined) params.set('engineVersion', data.engineVersion);
     if (data.framework !== undefined) params.set('framework', data.framework);
     if (data.installScript !== undefined) params.set('installScript', data.installScript);
     if (data.buildScript !== undefined) params.set('buildScript', data.buildScript);

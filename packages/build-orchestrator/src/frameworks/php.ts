@@ -6,9 +6,12 @@
  * Conventions:
  *   • `composer.json` at the root → `composer install` (no-dev, optimize
  *     autoloader). Composer binary is installed if missing.
- *   • DocumentRoot = `/var/www/html/public` if `public/` exists (Laravel +
- *     Symfony convention — keeps framework code outside docroot), else
- *     `/var/www/html` (vanilla PHP).
+ *   • DocumentRoot auto-detected from project layout:
+ *       - `public/` → Laravel, Symfony, Slim, Phalcon, Laminas (MVC), FuelPHP
+ *       - `webroot/` → CakePHP
+ *       - `web/` → Yii, Drupal (composer template), some Spiral setups
+ *       - root → WordPress, Drupal (vanilla), Joomla, vanilla PHP
+ *     Falls through to root when none of those dirs exist.
  *   • Apache mod_rewrite enabled for pretty URLs (Laravel/Symfony need this).
  *
  * Port handling: PHP-Apache binds 80 by default. We don't fight this —
@@ -22,10 +25,11 @@
  * `php artisan serve` (Laravel dev server) or a RoadRunner worker.
  */
 
+import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { installEntrypointLines } from './start-wrapper.ts';
 
-export function phpDockerfile(): string {
-  return `FROM php:8.3-apache
+export function phpDockerfile(version: string = DEFAULT_ENGINE_VERSION.php): string {
+  return `FROM php:${version}-apache
 
 # System deps that common PHP frameworks expect to be available:
 #   • libzip-dev, libzip4 — Laravel's ZIP-based helpers
@@ -63,17 +67,31 @@ COPY . .
 # to be present. Re-run them now.
 RUN if [ -f composer.json ]; then composer dump-autoload --optimize --no-dev --no-interaction || true; fi
 
-# DocumentRoot: prefer public/ if it exists (Laravel/Symfony layout), else
-# leave the default /var/www/html. Apache config: enable mod_rewrite +
-# set the DocumentRoot + allow .htaccess overrides (Laravel's public/.htaccess
-# relies on AllowOverride All).
+# DocumentRoot: detect framework-specific docroot dir, fall back to repo
+# root. Priority: public/ (Laravel/Symfony/Slim/Phalcon) → webroot/ (CakePHP)
+# → web/ (Yii/Drupal composer template). Whichever matches first wins; if
+# none match, we leave the default /var/www/html (WordPress/Joomla/vanilla
+# PHP serve from the repo root).
+#
+# Apache config: enable mod_rewrite (Pretty URLs need it), set DocumentRoot
+# to the chosen subdir, and AllowOverride All so the framework's .htaccess
+# (Laravel's public/.htaccess, Symfony's, etc.) takes effect.
 RUN if [ -d public ]; then \\
-      sed -i 's|/var/www/html|/var/www/html/public|g' /etc/apache2/sites-available/000-default.conf; \\
-      a2enmod rewrite; \\
-      printf '<Directory /var/www/html/public>\\n  AllowOverride All\\n  Require all granted\\n</Directory>\\n' \\
+      DOCROOT=/var/www/html/public; \\
+    elif [ -d webroot ]; then \\
+      DOCROOT=/var/www/html/webroot; \\
+    elif [ -d web ]; then \\
+      DOCROOT=/var/www/html/web; \\
+    else \\
+      DOCROOT=/var/www/html; \\
+    fi; \\
+    if [ "$DOCROOT" != /var/www/html ]; then \\
+      sed -i "s|/var/www/html|$DOCROOT|g" /etc/apache2/sites-available/000-default.conf; \\
+      printf '<Directory %s>\\n  AllowOverride All\\n  Require all granted\\n</Directory>\\n' "$DOCROOT" \\
         > /etc/apache2/conf-available/docroot.conf; \\
       a2enconf docroot; \\
-    fi
+    fi; \\
+    a2enmod rewrite
 
 # Apache already binds port 80. We still install the wrapper so deploy
 # orchestrator's containerPort=4000 expectation holds — wrapper forwards

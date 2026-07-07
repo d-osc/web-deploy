@@ -4,7 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import type { GitInspectionResult } from '@web-deploy/shared-types';
 import { detectEngine } from './detect-engine.ts';
-import { detectFramework } from './detect-framework.ts';
+import {
+  detectFramework,
+  parsePythonDeps,
+  parseGoDeps,
+  parseJavaDeps,
+  parseRubyDeps,
+  parseElixirDeps,
+  parseCsharpDeps,
+} from './detect-framework.ts';
+import { detectEngineVersion } from './detect-engine-version.ts';
 
 /**
  * Shallow-clone a public git repo to a temp dir, read its package.json +
@@ -180,15 +189,132 @@ export async function inspectGitRepo(
       packageJson = null;
     }
 
+    // Read composer.json if present (PHP detection signal). Same tolerance
+    // as package.json: missing/unparseable → null. detectFramework accepts
+    // an explicit null to mean "looked, not present" so PHP file-marker
+    // rules (wp-config.php, etc.) still fire for projects without composer.
+    const composerPath = path.join(tmpDir, 'composer.json');
+    let composerJson: { require?: Record<string, unknown> } | null = null;
+    try {
+      const raw = await fs.readFile(composerPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+        composerJson = parsed as { require?: Record<string, unknown> };
+      }
+    } catch {
+      composerJson = null;
+    }
+
+    // Read requirements.txt + pyproject.toml (Python detection signals).
+    // Text format — no JSON.parse, just utf8 string. Both may be missing
+    // (non-Python projects); parsePythonDeps tolerates null inputs.
+    let requirementsTxt: string | null = null;
+    try {
+      requirementsTxt = await fs.readFile(path.join(tmpDir, 'requirements.txt'), 'utf8');
+    } catch {
+      requirementsTxt = null;
+    }
+    let pyprojectToml: string | null = null;
+    try {
+      pyprojectToml = await fs.readFile(path.join(tmpDir, 'pyproject.toml'), 'utf8');
+    } catch {
+      pyprojectToml = null;
+    }
+    const pythonDeps = parsePythonDeps(requirementsTxt, pyprojectToml);
+
+    // Read go.mod (Go detection signal). Single text file at root.
+    let goMod: string | null = null;
+    try {
+      goMod = await fs.readFile(path.join(tmpDir, 'go.mod'), 'utf8');
+    } catch {
+      goMod = null;
+    }
+    const goDeps = parseGoDeps(goMod);
+
+    // Read pom.xml + build.gradle[.kts] (Java detection signals). Maven
+    // projects have pom.xml; Gradle projects have build.gradle or
+    // build.gradle.kts. parseJavaDeps merges both into one set.
+    let pomXml: string | null = null;
+    try {
+      pomXml = await fs.readFile(path.join(tmpDir, 'pom.xml'), 'utf8');
+    } catch {
+      pomXml = null;
+    }
+    let buildGradle: string | null = null;
+    try {
+      buildGradle = await fs.readFile(path.join(tmpDir, 'build.gradle'), 'utf8');
+    } catch {
+      // Try Kotlin DSL variant. Either may be missing; null is fine.
+      try {
+        buildGradle = await fs.readFile(path.join(tmpDir, 'build.gradle.kts'), 'utf8');
+      } catch {
+        buildGradle = null;
+      }
+    }
+    const javaDeps = parseJavaDeps(pomXml, buildGradle);
+
+    // Read Gemfile (Ruby detection signal). Single text file at root.
+    let gemfile: string | null = null;
+    try {
+      gemfile = await fs.readFile(path.join(tmpDir, 'Gemfile'), 'utf8');
+    } catch {
+      gemfile = null;
+    }
+    const rubyDeps = parseRubyDeps(gemfile);
+
+    // Read mix.exs (Elixir detection signal). Single text file at root.
+    let mixExs: string | null = null;
+    try {
+      mixExs = await fs.readFile(path.join(tmpDir, 'mix.exs'), 'utf8');
+    } catch {
+      mixExs = null;
+    }
+    const elixirDeps = parseElixirDeps(mixExs);
+
+    // Read *.csproj (C# detection signal). Name varies per project
+    // (MyApp.csproj, Company.Product.csproj, …) — glob the root for the
+    // first .csproj file. Multiple .csproj files at root are rare for web
+    // apps; we read the first one detection-relevant (PackageReference).
+    let csproj: string | null = null;
+    try {
+      const rootEntries = await fs.readdir(tmpDir, { withFileTypes: true });
+      const csprojName = rootEntries
+        .filter((e) => e.isFile() && e.name.endsWith('.csproj'))
+        .map((e) => e.name)[0];
+      if (csprojName) {
+        csproj = await fs.readFile(path.join(tmpDir, csprojName), 'utf8');
+      }
+    } catch {
+      csproj = null;
+    }
+    const csharpDeps = parseCsharpDeps(csproj);
+
     // Detect language engine from the file list. detectEngine handles all
     // supported languages (JS + non-JS) and returns null when no marker
     // matches — the dashboard falls back to 'node' in that case.
     const detectedEngine = detectEngine(allFiles);
 
-    // Detect framework from package.json deps + file list (for elit.config.ts).
-    // Only meaningful when engine is JS (node/bun/deno) — non-JS projects
-    // ignore framework entirely.
-    const detectedFramework = detectFramework(packageJson, allFiles);
+    // Detect framework from package.json + composer.json + per-language dep
+    // manifests + file list (for elit.config.ts + wp-config.php etc.).
+    // Cross-language rule order: PHP → Python → Go → Java → Ruby → Elixir →
+    // C# → JS — so a Laravel+Vue project detects as 'laravel' rather than
+    // 'vue', and a Django+React project detects as 'django'.
+    const detectedFramework = detectFramework(packageJson, allFiles, {
+      composer: composerJson,
+      python: pythonDeps,
+      go: goDeps,
+      java: javaDeps,
+      ruby: rubyDeps,
+      elixir: elixirDeps,
+      csharp: csharpDeps,
+    });
+
+    // Detect engine version (e.g. parse `engines.node` from package.json).
+    // Null when no constraint found or the major isn't in the curated list;
+    // dashboard falls back to DEFAULT_ENGINE_VERSION[engine] in that case.
+    const detectedEngineVersion = detectedEngine
+      ? detectEngineVersion(detectedEngine, packageJson)
+      : null;
 
     return {
       files: allFiles,
@@ -196,6 +322,7 @@ export async function inspectGitRepo(
       packageJsonPath: packageJson !== null ? './package.json' : null,
       defaultBranch,
       engine: detectedEngine,
+      engineVersion: detectedEngineVersion,
       framework: detectedFramework,
     };
   } finally {

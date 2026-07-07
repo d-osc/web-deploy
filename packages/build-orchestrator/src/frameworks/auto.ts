@@ -1,4 +1,4 @@
-import type { Engine } from '@web-deploy/shared-types';
+import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
 import { installWrapperLines } from './start-wrapper.ts';
 
 /**
@@ -38,6 +38,13 @@ import { installWrapperLines } from './start-wrapper.ts';
 
 export function autoDockerfile(
   engine: Engine = 'node',
+  /**
+   * Engine version (e.g. '22' for node, '1' for bun, 'latest' for deno).
+   * Defaults to `DEFAULT_ENGINE_VERSION[engine]`. Substituted into the
+   * FROM line's image tag — caller is responsible for validating against
+   * `ENGINE_VERSIONS[engine]` (server does this in routes/projects.ts).
+   */
+  version?: string,
   opts: {
     customScripts?: Record<string, string>;
     buildScript?: string;
@@ -144,7 +151,8 @@ export function autoDockerfile(
   }
 
   if (engine === 'bun') {
-    return `FROM oven/bun:1-alpine
+    const v = version ?? DEFAULT_ENGINE_VERSION.bun;
+    return `FROM oven/bun:${v}-alpine
 WORKDIR /app
 COPY package*.json bun.lock* ./
 RUN if [ -f bun.lockb ] || [ -f bun.lock ]; then \\
@@ -163,10 +171,12 @@ ${startCmdLines('bun')}
 `;
   }
   if (engine === 'deno') {
+    // 'latest' is a valid curated entry — passes through verbatim.
+    const v = version ?? DEFAULT_ENGINE_VERSION.deno;
     // Deno tasks live in deno.json (not package.json), so script overrides
     // don't apply — v1 of this feature is package.json-only. The wrapper
     // still works; the user's `deno task start` is what runs.
-    return `FROM denoland/deno:latest
+    return `FROM denoland/deno:${v}
 WORKDIR /app
 COPY . .
 ${installWrapperLines('apt')}
@@ -176,7 +186,8 @@ CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
 `;
   }
   // Default: node.
-  return `FROM node:20-alpine
+  const v = version ?? DEFAULT_ENGINE_VERSION.node;
+  return `FROM node:${v}-alpine
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --prefer-offline 2>/dev/null || npm install

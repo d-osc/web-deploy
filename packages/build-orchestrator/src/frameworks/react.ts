@@ -30,8 +30,8 @@
 import type { Engine } from '@web-deploy/shared-types';
 import { engineBuildStage, nginxServeTail } from './engine-build-stage.ts';
 
-export function reactDockerfile(engine: Engine = 'node'): string {
-  return `${engineBuildStage(engine)}
+export function reactDockerfile(engine: Engine = 'node', version?: string): string {
+  return `${engineBuildStage(engine, version)}
 
 # Build stage produces /app/build (CRA) or /app/dist (Vite). Find whichever
 # has index.html (maxdepth=2 covers /app/<dir>/index.html) and normalize

@@ -30,13 +30,5 @@ export const members = [
     "role": "owner",
     "addedBy": "legacy-admin",
     "createdAt": "2026-07-01T13:49:21.637Z"
-  },
-  {
-    "id": "312c17ce-bbc6-485d-b6be-60d58fe06cd9",
-    "projectId": "92da8bb5-3527-4552-86b1-426e9ad38ffa",
-    "userId": "9d33fb31-b331-43c7-944c-a290bc57088f",
-    "role": "owner",
-    "addedBy": "9d33fb31-b331-43c7-944c-a290bc57088f",
-    "createdAt": "2026-07-05T19:48:20.417Z"
   }
 ];

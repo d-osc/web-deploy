@@ -29,8 +29,11 @@ kubectl -n "${BUILD_NS}" patch serviceaccount builder \
   --type='json' -p='[{"op":"add","path":"/imagePullSecrets","value":[{"name":"harbor-push"}]}]'
 
 echo "==> Creating Harbor project '${HARBOR_PROJECT}' (idempotent)"
-# Use external Harbor URL for API calls (the in-cluster URL works too but external matches users)
-HARBOR_API_HOST="${HARBOR_API_HOST:-harbor.127.0.0.1.sslip.io:8443}"
+# Use the Cloudflare Tunnel URL for API calls — same URL operators would
+# type in a browser. CF's edge cert is universally trusted, so no -k needed
+# in theory; we keep -k as a defensive measure in case someone overrides
+# HARBOR_API_HOST back to a self-signed URL.
+HARBOR_API_HOST="${HARBOR_API_HOST:-harbor.d-osc.com}"
 curl -sk -u "${HARBOR_USER}:${HARBOR_PASS}" \
   -X POST "https://${HARBOR_API_HOST}/api/v2.0/projects" \
   -H "Content-Type: application/json" \

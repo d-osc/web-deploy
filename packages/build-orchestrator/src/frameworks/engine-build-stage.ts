@@ -30,15 +30,17 @@
  * the build RUN — caller then concatenates its framework-specific find +
  * copy + nginx serve lines.
  *
- * Base image pinning: node:20-alpine (LTS), oven/bun:1-alpine (latest 1.x),
- * denoland/deno:latest (no stable point release cadence we can pin to).
+ * * Base image pinning: per-engine curated version (`ENGINE_VERSIONS` in
+ * shared-types). Default = `DEFAULT_ENGINE_VERSION[engine]`. Caller passes
+ * a specific version to override; factories substitute into the FROM tag.
  */
-import type { Engine } from '@web-deploy/shared-types';
+import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
 
-export function engineBuildStage(engine: Engine = 'node'): string {
+export function engineBuildStage(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
+    const v = version ?? DEFAULT_ENGINE_VERSION.bun;
     return `# ─── Build stage (bun) ───────────────────────────────────────────────
-FROM oven/bun:1-alpine AS build
+FROM oven/bun:${v}-alpine AS build
 WORKDIR /app
 
 COPY package*.json bun.lock* ./
@@ -53,8 +55,10 @@ COPY . .
 RUN bun run build`;
   }
   if (engine === 'deno') {
+    // 'latest' is a valid curated entry — passes through verbatim.
+    const v = version ?? DEFAULT_ENGINE_VERSION.deno;
     return `# ─── Build stage (deno) ──────────────────────────────────────────────
-FROM denoland/deno:latest AS build
+FROM denoland/deno:${v} AS build
 WORKDIR /app
 
 COPY . .
@@ -65,8 +69,9 @@ COPY . .
 RUN deno task build`;
   }
   // Default: node.
+  const v = version ?? DEFAULT_ENGINE_VERSION.node;
   return `# ─── Build stage (node) ──────────────────────────────────────────────
-FROM node:20-alpine AS build
+FROM node:${v}-alpine AS build
 WORKDIR /app
 
 COPY package*.json ./
