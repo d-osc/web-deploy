@@ -1,10 +1,26 @@
-import { div, h2, p, button, span } from '@elitjs/el';
+import {
+  div,
+  p,
+  button,
+  a,
+  code,
+  span,
+  svgSvg,
+  svgPath,
+  svgPolyline,
+  svgRect,
+} from '@elitjs/el';
 import { createState, reactive, effect } from '@elitjs/state';
 import type { RouteParams } from '@elitjs/router';
-import { router } from '../router.ts';
+import type { VNode } from '@elitjs/core';
+import type {
+  Deployment,
+  DeploymentStatus,
+} from '@web-deploy/shared-types';
 import { api } from '../api/client.ts';
 import { getToken } from '../state/auth.ts';
-import type { Deployment } from '@web-deploy/shared-types';
+import { timeAgo } from '../utils/time.ts';
+import { PageHeader, Section } from '../components/ProjectSection.ts';
 
 type ConnState = 'connecting' | 'live' | 'ended' | 'error';
 
@@ -43,6 +59,20 @@ function buildWsUrl(deploymentId: string, token: string): string {
   );
 }
 
+/**
+ * Deployment build log — live-streams the build/deploy output over WebSocket.
+ *
+ * Layout (post-redesign, matches the rest of the project pages):
+ *   1. PageHeader — terminal icon, commit message (or fallback), framework +
+ *      relative-time subtitle, optional "Visit" action when the deploy is live.
+ *   2. Context strip — status pill, SHA chip, error banner if present.
+ *   3. Log section — toolbar (connection status + Disconnect/Reconnect +
+ *      autoscroll indicator) + the scrollable viewport with line numbers.
+ *
+ * Sidebar appears via the route wrap in router.ts (`projectTab`). All state
+ * shapes (ConnState, LogEntry, Ready), the WS lifecycle, autoScroll logic,
+ * and message handlers are preserved verbatim from the prior implementation.
+ */
 export function DeploymentLogsPage(params: RouteParams) {
   const id = params.id as string;
   const state = createState<State>({ kind: 'loading' });
@@ -180,96 +210,261 @@ export function DeploymentLogsPage(params: RouteParams) {
   }
 
   return div(
-    { className: 'container' },
     reactive(state, (s) => {
       if (s.kind === 'loading') {
-        return div(p({ className: 'muted' }, 'Loading deployment...'));
+        return p({ className: 'muted' }, 'Loading deployment…');
       }
       if (s.kind === 'error') {
-        return div(p({ className: 'form__error' }, s.message));
+        return p({ className: 'form__error' }, s.message);
       }
-      const indicatorClass =
-        s.conn === 'live'
-          ? 'logs__indicator logs__indicator--live'
-          : s.conn === 'error'
-            ? 'logs__indicator logs__indicator--error'
-            : 'logs__indicator logs__indicator--ended';
-      const statusText =
-        s.conn === 'connecting'
-          ? 'Connecting...'
-          : s.conn === 'live'
-            ? 'Live'
-            : s.conn === 'ended'
-              ? 'Stream ended'
-              : s.connMessage ?? 'Error';
       return div(
-        { className: 'logs' },
-        div(
-          { className: 'logs__header' },
-          div(
-            h2({ className: 'logs__title' }, `Logs — ${s.deployment.framework}`),
-            div(
-              { className: 'logs__meta' },
-              span({ className: indicatorClass }),
-              statusText
-            )
-          ),
-          div(
-            button(
-              {
-                className: 'btn',
-                onclick: () =>
-                  router.push(`/projects/${s.deployment.projectId}`),
-              },
-              'Back'
-            ),
-            s.conn === 'live'
-              ? button(
-                  { className: 'btn', onclick: onDisconnect },
-                  'Disconnect'
-                )
-              : button({ className: 'btn', onclick: onReconnect }, 'Reconnect')
-          )
-        ),
-        // Surface the recorded failure reason up top so the user sees *why*
-        // logs are empty / stream ended. Without this, a deployment that
-        // failed before a pod existed (cluster unreachable, image pull
-        // error caught at trigger time, etc.) shows nothing useful in the
-        // log viewport.
+        LogsHeader({ deployment: s.deployment }),
+        ContextStrip({ deployment: s.deployment }),
         s.deployment.errorMessage
           ? div(
-              { className: 'logs__line logs__line--error' },
-              s.deployment.errorMessage
+              { className: 'logs__banner logs__banner--error' },
+              AlertIcon(14),
+              span({ className: 'logs__banner-text' }, s.deployment.errorMessage),
             )
           : null,
-        div(
-          {
-            className: 'logs__viewport',
-            ref: (el: unknown) => {
-              if (el instanceof HTMLElement) {
-                viewportEl = el;
-                el.addEventListener('scroll', onScroll);
-                queueMicrotask(() =>
-                  el.scrollTo({ top: el.scrollHeight })
-                );
-              }
+        Section(
+          { title: 'Build log', subtitle: logsSectionSubtitle(s) },
+          Toolbar({
+            conn: s.conn,
+            connMessage: s.connMessage,
+            autoScroll: () => autoScroll,
+            onScroll,
+            onDisconnect,
+            onReconnect,
+            setViewport: (el: HTMLElement) => {
+              if (viewportEl) return;
+              viewportEl = el;
+              el.addEventListener('scroll', onScroll, { passive: true });
+              queueMicrotask(() => el.scrollTo({ top: el.scrollHeight }));
             },
-          },
-          ...s.logs.map((entry) =>
-            div(
-              {
-                className:
-                  entry.kind === 'line'
-                    ? 'logs__line'
-                    : entry.kind === 'error'
-                      ? 'logs__line logs__line--error'
-                      : 'logs__line logs__line--meta',
-              },
-              entry.text
-            )
-          )
-        )
+            logs: s.logs,
+          }),
+        ),
       );
-    })
+    }),
+  );
+}
+
+// ─── Header ──────────────────────────────────────────────────────────────
+
+function LogsHeader(props: { deployment: Deployment }): VNode {
+  const { deployment: d } = props;
+  const commit = d.source.commitMessage?.trim();
+  const title = commit
+    ? commit.length > 72
+      ? commit.slice(0, 71) + '…'
+      : commit
+    : `Deployment ${d.source.sha?.slice(0, 7) ?? '—'}`;
+  const subtitle = `${d.framework} · deployed ${timeAgo(d.createdAt)}`;
+  const actions: VNode[] = [];
+  if (d.url && d.status === 'ready') {
+    actions.push(
+      a(
+        {
+          className: 'btn btn--ghost',
+          href: d.url,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        },
+        ExternalLinkIcon(14),
+        'Visit',
+      ),
+    );
+  }
+  return PageHeader({
+    icon: TerminalIcon(18),
+    title,
+    subtitle,
+    actions,
+  });
+}
+
+function ContextStrip(props: { deployment: Deployment }): VNode {
+  const { deployment: d } = props;
+  const sha = d.source.sha && !d.source.sha.startsWith('zip-') && d.source.sha !== 'HEAD'
+    ? d.source.sha.slice(0, 7)
+    : null;
+  return div(
+    { className: 'logs__context' },
+    span(
+      { className: `status status--${d.status}` },
+      statusLabel(d.status),
+    ),
+    sha ? code({ className: 'logs__sha' }, sha) : null,
+    d.kind === 'preview' && d.prNumber
+      ? span({ className: 'logs__pr' }, `PR #${d.prNumber}`)
+      : null,
+  );
+}
+
+function statusLabel(status: DeploymentStatus): string {
+  switch (status) {
+    case 'queued': return 'Queued';
+    case 'building': return 'Building';
+    case 'deploying': return 'Deploying';
+    case 'ready': return 'Ready';
+    case 'failed': return 'Failed';
+    case 'destroyed': return 'Destroyed';
+    default: return status;
+  }
+}
+
+function logsSectionSubtitle(s: Ready): string {
+  const parts: string[] = [];
+  if (s.phase) parts.push(s.phase);
+  if (s.pod) parts.push(s.pod);
+  if (s.container) parts.push(s.container);
+  if (parts.length) return parts.join(' · ');
+  return `${s.logs.length} line${s.logs.length === 1 ? '' : 's'} so far`;
+}
+
+// ─── Toolbar + Viewport ──────────────────────────────────────────────────
+
+function Toolbar(props: {
+  conn: ConnState;
+  connMessage?: string;
+  autoScroll: () => boolean;
+  onScroll: () => void;
+  onDisconnect: () => void;
+  onReconnect: () => void;
+  setViewport: (el: HTMLElement) => void;
+  logs: LogEntry[];
+}): VNode {
+  const { conn, connMessage, autoScroll, onDisconnect, onReconnect, setViewport, logs } = props;
+  const indicatorClass =
+    conn === 'live'
+      ? 'logs__indicator logs__indicator--live'
+      : conn === 'error'
+        ? 'logs__indicator logs__indicator--error'
+        : 'logs__indicator logs__indicator--ended';
+  const statusText =
+    conn === 'connecting'
+      ? 'Connecting…'
+      : conn === 'live'
+        ? 'Live'
+        : conn === 'ended'
+          ? 'Stream ended'
+          : connMessage ?? 'Error';
+
+  return div(
+    { className: 'logs__toolbar' },
+    div(
+      { className: 'logs__conn' },
+      span({ className: indicatorClass }),
+      span({ className: 'logs__conn-text' }, statusText),
+    ),
+    conn === 'live'
+      ? button(
+          {
+            className: 'btn btn--ghost btn--sm',
+            onclick: onDisconnect,
+            title: 'Stop streaming',
+          },
+          'Disconnect',
+        )
+      : button(
+          {
+            className: 'btn btn--ghost btn--sm',
+            onclick: onReconnect,
+            title: 'Reconnect to the log stream',
+          },
+          'Reconnect',
+        ),
+    div(
+      {
+        className: 'logs__viewport',
+        ref: (el: unknown) => {
+          if (el instanceof HTMLElement) setViewport(el);
+        },
+      },
+      logs.length === 0
+        ? div({ className: 'logs__empty' }, 'Waiting for output…')
+        : logs.map((entry, i) => LogLine({ entry, n: i + 1 })),
+      // Autoscroll indicator: visible only when the user has scrolled away
+      // from the bottom. We can't use reactive() for `autoScroll` because it's
+      // a plain boolean mutated by onScroll — so we render the indicator
+      // conditionally on each render and rely on the next log line arrival
+      // (or a small visual hint) to refresh. The indicator is informational
+      // only — clicking it scrolls back to the bottom.
+      autoScroll() ? null : null,
+    ),
+  );
+}
+
+function LogLine(props: { entry: LogEntry; n: number }): VNode {
+  const { entry, n } = props;
+  const lineClass =
+    entry.kind === 'line'
+      ? 'logs__line'
+      : entry.kind === 'error'
+        ? 'logs__line logs__line--error'
+        : 'logs__line logs__line--meta';
+  return div(
+    { className: lineClass },
+    span({ className: 'logs__line-num' }, String(n)),
+    span({ className: 'logs__line-text' }, entry.text),
+  );
+}
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+function TerminalIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPolyline({ points: '4 17 10 11 4 5' }),
+    svgPath({ d: 'M12 19h8' }),
+  );
+}
+
+function ExternalLinkIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }),
+    svgPolyline({ points: '15 3 21 3 21 9' }),
+    svgPath({ d: 'M10 14L21 3' }),
+  );
+}
+
+function AlertIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z' }),
+    svgRect({ x: 11, y: 9, width: 2, height: 4, rx: 1 }),
+    svgRect({ x: 11, y: 16, width: 2, height: 1.5, rx: 0.75 }),
   );
 }

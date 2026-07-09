@@ -5,7 +5,10 @@ import type {
   PatCreateRequest,
   PatCreateResponse,
   PatListResponse,
+  PatRegenerateResponse,
   PatScope,
+  PatUpdateRequest,
+  PatUpdateResponse,
   User,
 } from '@web-deploy/shared-types';
 import { config } from '../config.ts';
@@ -16,7 +19,9 @@ import {
   createPat,
   getPat,
   listPatsByUser,
+  regeneratePat,
   revokePat,
+  updatePat,
 } from '../db/pats.ts';
 import { listPendingForUser, toPublicInvitation } from '../db/invitations.ts';
 import type { InvitationListResponse } from '@web-deploy/shared-types';
@@ -142,6 +147,134 @@ export function registerMeRoutes(api: ServerRouter): void {
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] pat.revoke:', err));
     ctx.res.json({ revoked: true });
+  });
+
+  // PATCH /api/me/tokens/:id — edit a PAT's metadata (name and/or scopes).
+  // Raw token value is NOT touched — callers wanting rotation hit
+  // POST /api/me/tokens/:id/regenerate instead.
+  //
+  // JWT-only (same gate as POST /tokens): a PAT must not be able to widen
+  // its own scopes by PATCHing itself or a sibling. This is the same
+  // privilege boundary that gates PAT creation.
+  //
+  // Body validation: name must be a non-empty string if present; scopes is
+  // re-normalized (unknown dropped, `read` ensured). 404 if the PAT id
+  // doesn't exist or isn't owned by the caller — same shape as DELETE so
+  // the dashboard's error handling can be shared.
+  api.patch('/api/me/tokens/:id', async (ctx: ServerRouteContext) => {
+    const user = requireAuth(ctx);
+    if (!user) return;
+    if ((ctx.req as AuthedRequest).pat) {
+      const err: ApiError = {
+        error: 'forbidden',
+        message:
+          'PATs cannot edit PATs — sign in via the dashboard (JWT) to manage tokens',
+      };
+      ctx.res.json(err, 403);
+      return;
+    }
+    const id = String(ctx.params.id ?? '');
+    const body = ctx.body as PatUpdateRequest | undefined;
+    const patch: { name?: string; scopes?: PatScope[] } = {};
+    if (body?.name !== undefined) {
+      if (typeof body.name !== 'string' || !body.name.trim()) {
+        const err: ApiError = {
+          error: 'bad_request',
+          message: 'name must be a non-empty string',
+        };
+        ctx.res.json(err, 400);
+        return;
+      }
+      patch.name = body.name;
+    }
+    if (body?.scopes !== undefined) {
+      patch.scopes = normalizeScopes(body.scopes);
+    }
+    if (patch.name === undefined && patch.scopes === undefined) {
+      const err: ApiError = {
+        error: 'bad_request',
+        message: 'Nothing to update — send at least one of { name, scopes }.',
+      };
+      ctx.res.json(err, 400);
+      return;
+    }
+    const updated = await updatePat(id, user.id, patch);
+    if (!updated) {
+      const err: ApiError = {
+        error: 'not_found',
+        message: 'token not found or not owned by current user',
+      };
+      ctx.res.json(err, 404);
+      return;
+    }
+    void appendEvent({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      action: 'pat.update',
+      targetResourceId: id,
+      metadata: {
+        name: updated.name,
+        touched: {
+          name: patch.name !== undefined,
+          scopes: patch.scopes !== undefined,
+        },
+      },
+      ipAddress: clientIp(ctx.req),
+    }).catch((err) => console.error('[audit] pat.update:', err));
+    const response: PatUpdateResponse = { token: updated };
+    ctx.res.json(response);
+  });
+
+  // POST /api/me/tokens/:id/regenerate — rotate the raw token value for an
+  // existing PAT. The previous raw token is invalidated immediately (any
+  // CLI/script using it fails auth on next request). All other fields
+  // (name, scopes, expiry) are preserved.
+  //
+  // JWT-only (same gate as POST /tokens + PATCH): a PAT must not be able
+  // to extend its own lifetime by regenerating itself after a leak — only
+  // the dashboard (JWT) can trigger rotation.
+  //
+  // Returns PatRegenerateResponse with the new raw token shown exactly
+  // once. The dashboard surfaces this via the same created-token banner
+  // UI as the create flow (Copy + Delete + Dismiss).
+  api.post('/api/me/tokens/:id/regenerate', async (ctx: ServerRouteContext) => {
+    const user = requireAuth(ctx);
+    if (!user) return;
+    if ((ctx.req as AuthedRequest).pat) {
+      const err: ApiError = {
+        error: 'forbidden',
+        message:
+          'PATs cannot regenerate PATs — sign in via the dashboard (JWT) to rotate tokens',
+      };
+      ctx.res.json(err, 403);
+      return;
+    }
+    const id = String(ctx.params.id ?? '');
+    const result = await regeneratePat(id, user.id);
+    if (!result) {
+      const err: ApiError = {
+        error: 'not_found',
+        message: 'token not found or not owned by current user',
+      };
+      ctx.res.json(err, 404);
+      return;
+    }
+    void appendEvent({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      action: 'pat.regenerate',
+      targetResourceId: id,
+      metadata: {
+        name: result.stored.name,
+        prefix: result.stored.prefix,
+      },
+      ipAddress: clientIp(ctx.req),
+    }).catch((err) => console.error('[audit] pat.regenerate:', err));
+    const response: PatRegenerateResponse = {
+      token: result.stored,
+      tokenValue: result.rawToken,
+    };
+    ctx.res.json(response);
   });
 
   // GET /api/me/invitations — pending invitations addressed to the current

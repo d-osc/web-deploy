@@ -6,7 +6,6 @@ import { LoginCallbackPage } from './pages/LoginCallback.ts';
 import { ProjectsPage } from './pages/Projects.ts';
 import { ProjectCreatePage } from './pages/ProjectCreate.ts';
 import { DeploymentLogsPage } from './pages/DeploymentLogs.ts';
-import { SettingsPage } from './pages/Settings.ts';
 import { UsersPage } from './pages/Users.ts';
 import { AuditLogPage } from './pages/AuditLog.ts';
 import { ProjectShell, type SectionKey } from './components/ProjectShell.ts';
@@ -19,6 +18,11 @@ import { WebhookPage } from './pages/project/Webhook.ts';
 import { PreviewDeploysPage } from './pages/project/PreviewDeploys.ts';
 import { NotificationsPage } from './pages/project/Notifications.ts';
 import { SettingsPage as ProjectSettingsPage } from './pages/project/Settings.ts';
+import { SettingsShell, type SettingsSectionKey } from './components/SettingsShell.ts';
+import { SettingsCloudflarePage } from './pages/settings/Cloudflare.ts';
+import { SettingsTokensPage } from './pages/settings/Tokens.ts';
+import { SettingsInvitationsPage } from './pages/settings/Invitations.ts';
+import { SettingsClaimAdminPage } from './pages/settings/ClaimAdmin.ts';
 import { authState, isLoggedIn } from './state/auth.ts';
 
 function requireAuth(): true | string {
@@ -50,6 +54,15 @@ function requireAdmin(): true | string {
  */
 function projectTab(id: string, active: SectionKey, content: VNode): VNode {
   return ProjectShell({ projectId: id, active }, content);
+}
+
+/**
+ * Wrap a /settings sub-page in the user-scoped sidebar shell. Same mounting
+ * pattern as projectTab — the shell stays mounted across tab switches, so
+ * only the content slot re-renders.
+ */
+function settingsTab(active: SettingsSectionKey, content: VNode): VNode {
+  return SettingsShell({ active }, content);
 }
 
 const routes: Route[] = [
@@ -157,7 +170,44 @@ const routes: Route[] = [
     component: (params: RouteParams) => DeploymentLogsPage(params),
     beforeEnter: requireAuth,
   },
-  { path: '/settings', component: () => SettingsPage(), beforeEnter: requireAuth },
+  // Project-scoped variant of the logs route — wrapped in ProjectShell so the
+  // sidebar appears (matches all other /projects/:id/* pages). 'deployments'
+  // is the active sidebar tab since logs live under the Deployments concept.
+  // Same param name (:id) so DeploymentLogsPage works unchanged.
+  {
+    path: '/projects/:projectId/deployments/:id/logs',
+    component: (params: RouteParams) =>
+      projectTab(
+        (params.projectId as string) ?? '',
+        'deployments',
+        DeploymentLogsPage(params),
+      ),
+    beforeEnter: requireAuth,
+  },
+  // /settings sub-routes — user-scoped sidebar layout. Cloudflare is the
+  // landing tab (bare /settings); tokens / invitations / admin are siblings.
+  // Each is wrapped in SettingsShell so the sidebar is the same component
+  // instance across navigation; only the content slot swaps.
+  {
+    path: '/settings',
+    component: () => settingsTab('cloudflare', SettingsCloudflarePage()),
+    beforeEnter: requireAuth,
+  },
+  {
+    path: '/settings/tokens',
+    component: () => settingsTab('tokens', SettingsTokensPage()),
+    beforeEnter: requireAuth,
+  },
+  {
+    path: '/settings/invitations',
+    component: () => settingsTab('invitations', SettingsInvitationsPage()),
+    beforeEnter: requireAuth,
+  },
+  {
+    path: '/settings/admin',
+    component: () => settingsTab('admin', SettingsClaimAdminPage()),
+    beforeEnter: requireAuth,
+  },
   { path: '/users', component: () => UsersPage(), beforeEnter: requireAdmin },
   // Audit log is visible to all authenticated users; the server filters to
   // the user's own events + visible projects. Admins get the full view.

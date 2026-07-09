@@ -1,32 +1,17 @@
-import { div, h2, p, button, input } from '@elitjs/el';
+import { div, p, button, input, span, svgSvg, svgPath, svgRect, svgCircle, svgPolyline } from '@elitjs/el';
 import { reactive, createState, bindValue } from '@elitjs/state';
 import type { VNode } from '@elitjs/core';
 import type { EnvVarListItem, EnvVarScope } from '@web-deploy/shared-types';
 
-/**
- * Internal State<T> type — elit/state doesn't export `State` directly, so we
- * derive it from createState via ReturnType. This gives us the same type
- * without depending on internals.
- */
 type State<T> = ReturnType<typeof createState<T>>;
 import { api } from '../../api/client.ts';
+import { PageHeader, Section } from '../../components/ProjectSection.ts';
 
 type EnvState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'ready' };
 
-/**
- * One row's editable state, split into independent state cells per field.
- * Why per-field state (vs a single EnvDraftRow object): each `<input>` uses
- * `bindValue(field)` which updates the DOM value directly WITHOUT triggering
- * a parent re-render. If we used one state per row + reactive() wrapper,
- * every keystroke would recreate the entire row's DOM and steal focus.
- *
- * Container state below holds an array of these bundles; only `addRow` /
- * `removeRow` / `syncFromServer` mutate the array, so typing never causes
- * `rows.value` to change and the parent reactive() never fires.
- */
 interface EnvDraftRow {
   id?: string;
   key: State<string>;
@@ -41,12 +26,10 @@ const KEY_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
  * Environment Variables tab — runtime vs build scope editor. Build vars
  * (NPM_TOKEN etc.) reach the build only; runtime vars go into the pod.
  *
- * Draft state mirrors server list initially; rows added with "Add variable"
- * have no id. Save PUTs the whole map server-side (idempotent full replace),
- * then re-syncs the draft from the response so ids are reassigned.
- *
- * Lifted from ProjectDetail.ts lines 540–640 (env-vars section),
- * 74–82 (syncDraftFromServer), and 216–289 (env handlers + onSaveEnv).
+ * Redesign: PageHeader + a single Section. Rows are flat `.envvar-card`
+ * cards (5 columns: KEY | VALUE | scope toggle | reveal | remove). Build
+ * rows get a left accent stripe so scope is scannable. Per-field state cells
+ * preserved (same focus-preservation pattern as before).
  */
 export function EnvVarsPage(props: { projectId: string }): VNode {
   const { projectId } = props;
@@ -135,119 +118,210 @@ export function EnvVarsPage(props: { projectId: string }): VNode {
       if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
       if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
       return div(
-        div(
-          { className: 'page__header page__header--compact' },
-          h2({ className: 'detail__heading' }, 'Environment Variables'),
-          button({ className: 'btn', onclick: addRow }, 'Add variable')
-        ),
-        p(
-          { className: 'muted' },
-          'Runtime vars go into the running pod. Build vars (NPM_TOKEN, etc.) reach the build only and never leak to the pod. Save before deploying.'
-        ),
-        reactive(rows, (rowList) => {
-          if (rowList.length === 0) {
-            return p({ className: 'muted' }, 'No variables yet. Click Add variable to start.');
-          }
-          return div(
-            { className: 'envvars' },
-            ...rowList.map((row, i) => renderRow(row, i, () => removeRow(i)))
-          );
+        PageHeader({
+          icon: KeyIcon(18),
+          title: 'Environment Variables',
+          subtitle: 'Secrets exposed to build & runtime. Values are masked when not revealed.',
+          actions: [
+            button({ className: 'btn btn--ghost', onclick: addRow }, 'Add variable'),
+          ],
         }),
         reactive(message, (msg) =>
           msg
             ? p(
                 { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                msg.text
+                msg.text,
               )
-            : div()
+            : null,
         ),
-        div(
-          { className: 'envvar__actions' },
-          reactive(saving, (sv) =>
-            button(
-              {
-                className: 'btn btn--primary',
-                onclick: onSave,
-                disabled: sv,
-              },
-              sv ? 'Saving…' : 'Save variables'
-            )
-          )
-        )
+        Section(
+          {
+            title: 'Variables',
+            subtitle: `${rows.value.length} variable${rows.value.length === 1 ? '' : 's'}`,
+          },
+          div(
+            { className: 'form__hint' },
+            strong('Runtime'),
+            ' vars reach the running pod. ',
+            strong('Build'),
+            ' vars (NPM_TOKEN, etc.) reach the build step only — never leak to the pod. Save before deploying.',
+          ),
+          reactive(rows, (rowList) => {
+            if (rowList.length === 0) {
+              return p(
+                { className: 'muted' },
+                'No variables yet. Click "Add variable" to define one.',
+              );
+            }
+            return div(
+              { className: 'envvar-list' },
+              ...rowList.map((row, i) => renderRow(row, i, () => removeRow(i))),
+            );
+          }),
+          div(
+            { className: 'envvar__actions', style: { marginTop: '12px' } },
+            reactive(saving, (sv) =>
+              button(
+                {
+                  className: 'btn btn--primary',
+                  onclick: onSave,
+                  disabled: sv,
+                },
+                sv ? 'Saving…' : 'Save variables',
+              ),
+            ),
+          ),
+        ),
       );
-    })
+    }),
   );
 }
 
 /**
- * Render a single env-var row. Each visual element that depends on a row's
- * state is wrapped in its own reactive() so typing in a key/value input
- * (managed by bindValue, no parent re-render) doesn't recreate sibling DOM.
- *
- * Layout:
- *   [KEY input]  [VALUE input (text/password based on reveal)]
- *   [Runtime | Build scope toggle]  [Reveal button]  [Remove]
- *
- * The container div's className includes `--build` modifier when scope=build,
- * so the whole row needs to re-render on scope change. That's fine — scope
- * change is a button click, not text input, so focus loss is irrelevant.
+ * Render one env-var row. Each reactive-sensitive element is wrapped in its
+ * own reactive() so typing in a key/value input (managed by bindValue, no
+ * parent re-render) doesn't recreate sibling DOM. The whole row's className
+ * depends on `scope` (for the --build accent stripe) so the row re-renders
+ * on scope change — fine, because scope change is a click, not text input.
  */
-function renderRow(row: EnvDraftRow, index: number, onRemove: () => void): VNode {
+function renderRow(row: EnvDraftRow, _index: number, onRemove: () => void): VNode {
   return reactive(row.scope, (scope) =>
     div(
-      { className: `envvar__row${scope === 'build' ? ' envvar__row--build' : ''}` },
+      { className: `envvar-card${scope === 'build' ? ' envvar-card--build' : ''}` },
       input({
-        className: 'envvar__input envvar__key',
+        className: 'envvar-card__key envvar__input form__input',
         type: 'text',
         placeholder: 'KEY_NAME',
         ...bindValue(row.key),
       }),
       reactive(row.reveal, (reveal) =>
         input({
-          className: 'envvar__input envvar__value',
+          className: 'envvar-card__value envvar__input form__input',
           type: reveal ? 'text' : 'password',
           placeholder: 'value',
           ...bindValue(row.value),
-        })
+        }),
       ),
       div(
-        { className: 'envvar__scope-toggle' },
-        button(
-          {
-            className: `btn envvar__scope${scope === 'runtime' ? ' envvar__scope--active' : ''}`,
-            onclick: () => {
-              row.scope.value = 'runtime';
+        { className: 'envvar-card__actions' },
+        div(
+          { className: 'envvar__scope-toggle' },
+          button(
+            {
+              className: `btn btn--sm envvar__scope${scope === 'runtime' ? ' envvar__scope--active' : ''}`,
+              onclick: () => { row.scope.value = 'runtime'; },
+              title: 'Available in the running pod only',
             },
-            title: 'Available in the running pod only',
-          },
-          'Runtime'
+            'Runtime',
+          ),
+          button(
+            {
+              className: `btn btn--sm envvar__scope${scope === 'build' ? ' envvar__scope--active' : ''}`,
+              onclick: () => { row.scope.value = 'build'; },
+              title: 'Available during build only — never reaches the pod',
+            },
+            'Build',
+          ),
+        ),
+        reactive(row.reveal, (reveal) =>
+          button(
+            {
+              className: 'btn btn--ghost btn--sm',
+              onclick: () => { row.reveal.value = !row.reveal.value; },
+              title: reveal ? 'Hide value' : 'Reveal value',
+            },
+            reveal ? EyeOffIcon(14) : EyeIcon(14),
+          ),
         ),
         button(
           {
-            className: `btn envvar__scope${scope === 'build' ? ' envvar__scope--active' : ''}`,
-            onclick: () => {
-              row.scope.value = 'build';
-            },
-            title: 'Available during build only — never reaches the pod',
+            className: 'btn btn--ghost btn--sm',
+            onclick: onRemove,
+            title: 'Remove this variable',
           },
-          'Build'
-        )
+          TrashIcon(14),
+        ),
       ),
-      reactive(row.reveal, (reveal) =>
-        button(
-          {
-            className: 'btn',
-            onclick: () => {
-              row.reveal.value = !row.reveal.value;
-            },
-          },
-          reveal ? 'Hide' : 'Reveal'
-        )
-      ),
-      button(
-        { className: 'btn envvar__remove', onclick: onRemove },
-        'Remove'
-      )
-    )
+    ),
+  );
+}
+
+function strong(text: string): VNode {
+  // Wrapping <strong> via raw className for inline emphasis in the hint copy.
+  return span({ style: { fontWeight: '600', color: 'var(--text)' } }, text);
+}
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+function KeyIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4' }),
+  );
+}
+
+function EyeIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }),
+    svgCircle({ cx: 12, cy: 12, r: 3 }),
+  );
+}
+
+function EyeOffIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24' }),
+    svgPath({ d: 'M1 1l22 22' }),
+  );
+}
+
+function TrashIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPolyline({ points: '3 6 5 6 21 6' }),
+    svgPath({ d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }),
+    svgPath({ d: 'M10 11v6M14 11v6' }),
+    svgPath({ d: 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }),
   );
 }

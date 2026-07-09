@@ -10,7 +10,7 @@ export const users = [
     "isAdmin": false,
     "active": true,
     "createdAt": "2026-07-01T14:32:17.395Z",
-    "lastLoginAt": "2026-07-05T16:37:51.734Z",
+    "lastLoginAt": "2026-07-09T16:45:45.212Z",
     "githubRepoAccessToken": "Tu/vdSXCFVwIp+tu:GdPHmk44/wFvGw0zY178k3TApQG0BIV/9xr/OkRfcUi0yGCT1K4aZg==:X2QkuFir0vbW15lwflItvg==",
     "githubRepoTokenUpdatedAt": "2026-07-05T16:38:15.166Z",
     "gitlabRepoAccessToken": "fNbsC2j9r/uOiy7o:e98vBMSZORqyUd1fHY2MXGEvS81K+V49/iin3Wom6Uhk9Stz9vlduBkb+gqT17rMvw2IIeXe2nZj9EW4FrwpjQ==:QSz2Ld/3hW9o6Taj8VCZtQ==",
@@ -39,5 +39,18 @@ export const users = [
     "active": true,
     "createdAt": "2026-07-01T15:32:55.690Z",
     "lastLoginAt": "2026-07-01T15:32:55.690Z"
+  },
+  {
+    "id": "df1d9347-79b5-4b34-b5b1-79de3d19fcd8",
+    "oauthProvider": "github",
+    "oauthSubject": "109496593",
+    "username": "nattbl49",
+    "displayName": "Natthapat (Nut) Piasangka",
+    "email": "natthapat.p@aware.co.th",
+    "avatarUrl": "https://avatars.githubusercontent.com/u/109496593?v=4",
+    "isAdmin": false,
+    "active": true,
+    "createdAt": "2026-07-09T14:49:58.039Z",
+    "lastLoginAt": "2026-07-09T14:50:45.103Z"
   }
 ];

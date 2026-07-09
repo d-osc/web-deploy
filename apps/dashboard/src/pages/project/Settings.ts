@@ -1,11 +1,13 @@
-import { div, h2, h3, p, button, input, select, option, label, strong, code, ul, ol, li, a, span } from '@elitjs/el';
+import { div, h2, h3, p, button, input, select, option, label, strong, code, ul, ol, li, a, span, svgSvg, svgPath } from '@elitjs/el';
 import { reactive, createState, bindValue, computed } from '@elitjs/state';
 import type { VNode } from '@elitjs/core';
 import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, type Engine, type Framework, type CustomDomain, type CustomDomainDiagnosis, type CustomDomainProbe, type ProjectCloudflareStatus, type CloudflareAccountSummary, type PlatformCloudflareStatus } from '@web-deploy/shared-types';
 import { api, ApiError } from '../../api/client.ts';
 import { authState } from '../../state/auth.ts';
-import { setCachedProject } from '../../state/project-cache.ts';
+import { setCachedProject, clearCachedProject } from '../../state/project-cache.ts';
 import { inspectZip } from '../../utils/zip-inspect.ts';
+import { router } from '../../router.ts';
+import { PageHeader, Section } from '../../components/ProjectSection.ts';
 
 /**
  * Engines the user can switch a project to. Mirrors detect-engine.ts
@@ -407,6 +409,9 @@ export function SettingsPage(props: { projectId: string }): VNode {
   const draftEngineVersion = createState<string>(DEFAULT_ENGINE_VERSION.node);
   const busy = createState(false);
   const message = createState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  // Tracks in-flight DELETE /api/projects/:id. Used by the Danger zone button
+  // to swap its label + disable itself mid-request. Mirrors Overview's pattern.
+  const deleting = createState(false);
 
   // ─── Re-upload zip state (zip projects only) ──────────────────────────────
   // Mirrors ProjectCreate's Manual upload flow but trimmed: file pick → inspect
@@ -895,6 +900,34 @@ export function SettingsPage(props: { projectId: string }): VNode {
     }
   }
 
+  /**
+   * DELETE /api/projects/:id. Same handler as Overview's danger zone —
+   * duplicated intentionally so either entry point works. Server tears down
+   * all k8s resources (Deployment, Service, Ingress, cloudflared connector)
+   * and clears custom-domain cert config; Harbor images are retained.
+   * On success, the project cache is invalidated + the user is bounced to
+   * the projects list.
+   */
+  async function onDeleteProject() {
+    if (deleting.value) return;
+    const name = draftName.value || 'this project';
+    const msg =
+      `Delete project "${name}"?\n\n` +
+      `This tears down ALL deployments, ingresses, custom-domain certificates, ` +
+      `env-vars, and VCS tokens. Harbor images are kept. This cannot be undone.`;
+    if (!window.confirm(msg)) return;
+    deleting.value = true;
+    try {
+      await api.deleteProject(projectId);
+      clearCachedProject(projectId);
+      router.push('/projects');
+    } catch (err) {
+      window.alert(`Failed to delete project: ${(err as Error).message}`);
+    } finally {
+      deleting.value = false;
+    }
+  }
+
   reload();
 
   return div(
@@ -902,16 +935,24 @@ export function SettingsPage(props: { projectId: string }): VNode {
       if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
       if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
       return div(
-        div(
-          { className: 'page__header page__header--compact' },
-          h2({ className: 'detail__heading' }, 'Project settings')
+        PageHeader({
+          icon: GearIcon(18),
+          title: 'Settings',
+          subtitle: 'Project configuration. Provider cannot be changed — create a new project for that.',
+        }),
+        reactive(message, (msg) =>
+          msg
+            ? p(
+                { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
+                msg.text
+              )
+            : null,
         ),
-        p(
-          { className: 'muted' },
-          'Rename the project, change the default branch, switch framework, or point at a different repo. Provider cannot be changed — create a new project for that.'
-        ),
-        div(
-          { className: 'settings' },
+        Section(
+          {
+            title: 'General',
+            subtitle: 'Project name + framework. Engine auto-couples from framework on save.',
+          },
           div(
             { className: 'settings__row' },
             input({
@@ -949,6 +990,12 @@ export function SettingsPage(props: { projectId: string }): VNode {
               )
             )
           ),
+        ),
+        Section(
+          {
+            title: 'Runtime',
+            subtitle: 'Engine + version used for builds and the running pod.',
+          },
           div(
             { className: 'settings__row' },
             // Engine dropdown — wrapped in reactive so programmatic updates
@@ -1013,6 +1060,12 @@ export function SettingsPage(props: { projectId: string }): VNode {
               }
             )
           ),
+        ),
+        Section(
+          {
+            title: 'Source',
+            subtitle: 'Repository + tracked branch. Read-only for zip-uploaded projects.',
+          },
           div(
             { className: 'settings__row' },
             input({
@@ -1030,488 +1083,395 @@ export function SettingsPage(props: { projectId: string }): VNode {
           ),
           p(
             { className: 'muted' },
-            `Provider stays fixed at ${s.provider}. Use Delete project (Overview tab) + Create to switch providers.`
-          )
-        ),
-        reactive(message, (msg) =>
-          msg
-            ? p(
-                { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                msg.text
-              )
-            : div()
+            `Provider stays fixed at ${s.provider}. Use Delete project (below) + Create to switch providers.`,
+          ),
         ),
         // ─── Custom domains section ─────────────────────────────────────────
-        // Rendered whenever the project has a CF route available — either the
-        // owner has at least one account AND the project is bound to one (or
-        // undefined → platform-default fallback), OR the platform default is
-        // configured. When neither is true, we render a CTA instead of the
-        // form so the user doesn't waste effort on hostnames they can't route.
-        // The owner sees a link to /settings; collaborators (different user
-        // id) see a static message instead.
-        reactive(cloudflare, (cf) =>
-          cf?.selected
-            ? div(
-                {
-                  className: 'page__header page__header--compact',
-                  style: { marginTop: '32px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' },
-                },
-                h2({ className: 'detail__heading' }, 'Custom domains'),
-                reactive(showDomainHelp, (show) =>
-                  button(
-                    {
-                      className: 'btn btn--ghost btn--small',
-                      onclick: () => {
-                        showDomainHelp.value = !showDomainHelp.value;
-                      },
-                    },
-                    show ? 'Hide help' : 'How does this work?'
-                  )
-                )
-              )
-            : div()
-        ),
-        reactive(cloudflare, (cf) =>
-          cf?.selected
-            ? div(
-                {
-                  className: 'cf-binding-row',
-                  style: {
-                    marginTop: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    flexWrap: 'wrap',
-                  },
-                },
-                label(
-                  {
-                    for: 'cf-account-picker',
-                    className: 'muted',
-                    style: { fontWeight: '600' },
-                  },
-                  'Routes through:'
+        // Consolidated into a single Section so the card chrome (border +
+        // title + subtitle) wraps every sub-piece. Two top-level branches:
+        //   1. cf?.selected → full section: binding picker, description,
+        //      add-domain form, per-domain list, inline diagnosis/probe
+        //      panels. Children stay as independent reactive() blocks so
+        //      each sub-piece keeps its own subscription (no global re-render
+        //      when one input changes).
+        //   2. cf && !cf.selected → CTA: the owner gets an actionable link
+        //      to /settings; collaborators get a static message.
+        //   3. cf is null → section not rendered yet (still loading).
+        reactive(cloudflare, (cf) => {
+          // CTA branch — owner sees a link, collaborator sees static msg.
+          if (cf && !cf.selected) {
+            return Section(
+              {
+                title: 'Custom domains',
+                subtitle: 'Add branded URLs that route to this project via Cloudflare Tunnel.',
+              },
+              reactive(
+                computed(
+                  [cloudflare, ownerId, authState.user],
+                  (cf2, oid, me) => ({ cf: cf2, oid, me })
                 ),
-                reactive(
-                  // Subscribe to BOTH `cloudflare` (option list / selected
-                  // value updates from onCfBindingChange) AND `cfBindingBusy`
-                  // (disabled state during PATCH). Without combining, the
-                  // picker would stay enabled mid-request and the user could
-                  // stack a second swap on top of the first.
-                  computed(
-                    [cloudflare, cfBindingBusy],
-                    (cf2, busy) => ({ cf: cf2, busy })
-                  ),
-                  ({ cf: cf2, busy }) => {
-                    if (!cf2) return div();
-                    const current = selectedPickerValue(cf2);
-                    // Only the owner can rebind — collaborators get a static
-                    // label of the current selection (their picker would 403
-                    // anyway). We still render the dropdown so the route is
-                    // visible, but disable it.
-                    const isOwner =
-                      ownerId.value !== null &&
-                      authState.user.value?.id === ownerId.value;
-                    const opts: VNode[] = [];
-                    if (cf2.platformDefault) {
-                      opts.push(
-                        option({
-                          value: 'platform-default',
-                          selected: current === 'platform-default',
-                        }, `Platform default (operator) — ${cf2.platformDefault.cnameTarget}`)
-                      );
-                    }
-                    for (const acct of cf2.available) {
-                      opts.push(
-                        option({
-                          value: acct.id,
-                          selected: current === acct.id,
-                        }, `${acct.label || 'Untitled account'} — ${acct.cnameTarget}`)
-                      );
-                    }
-                    return select(
-                      {
-                        id: 'cf-account-picker',
-                        className: 'settings__input',
-                        style: { minWidth: '320px' },
-                        disabled: !isOwner || busy,
-                        onchange: (e: Event) => {
-                          const next = (e.target as HTMLSelectElement).value;
-                          void onCfBindingChange(next);
-                        },
-                      },
-                      ...opts
-                    );
-                  }
-                ),
-                reactive(cfBindingBusy, (busy) =>
-                  busy ? span({ className: 'muted' }, 'Switching…') : span()
-                )
-              )
-            : div()
-        ),
-        reactive(cloudflare, (cf) =>
-          cf?.selected
-            ? p(
-                { className: 'muted' },
-                'Attach a domain you own (e.g. ',
-                code('myapp.com'),
-                ') so this project is reachable at a branded URL. The domain ',
-                strong('must be on Cloudflare'),
-                ' — add a proxied (orange-cloud) CNAME pointing at ',
-                code(selectedCnameTarget(cf)),
-                ' ',
-                copyButton(selectedCnameTarget(cf)),
-                ', then click Verify. SSL is auto-issued via Cloudflare Universal SSL. See ',
-                strong('How does this work?'),
-                ' for why domains at other registrars do not work with this platform.'
-              )
-            : div()
-        ),
-        // Inline help panel — toggled by the "How does this work?" button next
-        // to the heading. Reads `cloudflare.value` directly (not via reactive
-        // subscription) for the CNAME target because the value is loaded once
-        // on mount and only changes via the picker (which re-renders the outer
-        // section anyway). The outer section only renders when CF is routed,
-        // so by the time this block could paint, `.value` is guaranteed set.
-        reactive(showDomainHelp, (show) =>
-          show && cloudflare.value?.selected
-            ? div(
-                {
-                  className: 'domain-help',
-                  style: {
-                    marginTop: '12px',
-                    padding: '16px 20px',
-                    background: 'var(--bg-subtle, #f6f8fa)',
-                    border: '1px solid var(--border, #d0d7de)',
-                    borderRadius: '8px',
-                  },
-                },
-                h3(
-                  { style: { marginTop: '0', marginBottom: '12px' } },
-                  'How custom domains work'
-                ),
-                ol(
-                  li(
-                    strong('Add your domain. '),
-                    'Type the hostname (e.g. ',
-                    code('myapp.com'),
-                    ' or ',
-                    code('www.myapp.com'),
-                    ') into the box below and click ',
-                    strong('Add domain'),
-                    '. It appears in the list as ',
-                    span({ className: 'badge badge--pending' }, 'Pending'),
-                    '.'
-                  ),
-                  li(
-                    strong('Create a CNAME record at your registrar. '),
-                    'Log into wherever the DNS for your domain lives (Cloudflare, Namecheap, GoDaddy, Route 53, …) and add:',
-                    ul(
-                      li(strong('Type: '), code('CNAME')),
-                      li(strong('Name / Host: '), code('myapp.com'), ' (or the subdomain you want, e.g. ', code('www'), ')'),
-                      li(
-                        strong('Target / Points to: '),
-                        code(selectedCnameTarget(cloudflare.value)),
-                        ' ',
-                        copyButton(selectedCnameTarget(cloudflare.value))
-                      )
-                    )
-                  ),
-                  li(
-                    strong('Use a Cloudflare-managed domain. '),
-                    'Your domain ',
-                    strong('must'),
-                    ' be on Cloudflare for custom-domain routing to work. The CNAME target (',
-                    code(selectedCnameTarget(cloudflare.value)),
-                    ') is an internal Cloudflare Tunnel hostname that returns a non-routable address — Cloudflare only intercepts it when the parent zone is on Cloudflare. If your domain is at another registrar (Namecheap, GoDaddy, Z.com, Route 53, …), move its nameservers to Cloudflare first (free) at dash.cloudflare.com → Add a Site. Then add the CNAME in the Cloudflare dashboard as a Proxied (orange-cloud) record so SSL is auto-issued via Cloudflare Universal SSL.'
-                  ),
-                  li(
-                    strong('Wait for DNS propagation. '),
-                    'Usually 1–5 minutes. Some registrars can take up to 30. You can check with ',
-                    code('dig myapp.com'),
-                    ' or ',
-                    code('nslookup myapp.com'),
-                    ' — propagation is done when the CNAME answer matches the target.'
-                  ),
-                  li(
-                    strong('Click Verify. '),
-                    'We do a public DNS lookup and confirm the CNAME points at our tunnel. On match, the status flips to ',
-                    span({ className: 'badge badge--success' }, 'Active'),
-                    ' and the domain is live.'
-                  ),
-                  li(
-                    strong('First visit may take a few minutes. '),
-                    'For a brand-new hostname, the Cloudflare Universal SSL cert takes 5–60 min to issue on the first request; subsequent domains on the same zone are fast. Until the cert is ready, a Cloudflare SSL handshake page may appear — refresh after a few minutes.'
-                  )
-                ),
-                p(
-                  { className: 'muted', style: { marginTop: '12px', marginBottom: '0' } },
-                  strong('Tips: '),
-                  'the domain must be managed by Cloudflare — this platform routes traffic through a Cloudflare Tunnel, which only works when CF controls the zone. If your domain is at another registrar, transfer its nameservers to Cloudflare (free) at dash.cloudflare.com → Add a Site. Apex domains (',
-                  code('myapp.com'),
-                  ') work on Cloudflare via CNAME flattening. Wildcard custom domains (',
-                  code('*.myapp.com'),
-                  ') are not supported yet. Removing a domain cleans up both the DNS routing and the tunnel rule.'
-                )
-              )
-            : div()
-        ),
-        // CTA when the project has no CF route available. Owner gets an
-        // actionable link to /settings; collaborators get a static message
-        // (they can't fix this themselves, but at least they know why the
-        // section is missing). When the owner has accounts but the project
-        // is bound to nothing AND no platform default exists, the message
-        // suggests binding an account explicitly via the picker — but the
-        // picker is only rendered when there's a `selected`, so this branch
-        // is for the truly empty case.
-        reactive(
-          computed(
-            [cloudflare, ownerId, authState.user],
-            (cf, oid, me) => ({ cf, oid, me })
-          ),
-          ({ cf, oid, me }) =>
-            cf && !cf.selected
-              ? div(
-                  {
-                    className: 'page__header page__header--compact',
-                    style: { marginTop: '32px' },
-                  },
-                  h2({ className: 'detail__heading' }, 'Custom domains'),
-                  p(
+                ({ cf: cf2, oid, me }) => {
+                  if (!cf2) return null;
+                  return p(
                     { className: 'muted' },
                     me && oid === me.id
-                      ? cf.available.length > 0
+                      ? cf2.available.length > 0
                         ? [
-                            'Pick a Cloudflare account for this project to enable custom domains (dropdown appears above once a route is selected). If you need a new account, add one in ',
+                            'Pick a Cloudflare account for this project to enable custom domains (dropdown appears here once a route is selected). If you need a new account, add one in ',
                             a({ href: '/settings' }, 'Settings'),
                             '.',
                           ]
-                        : cf.platformDefault
-                          ? 'A platform default is configured — select it above to enable custom domains.'
+                        : cf2.platformDefault
+                          ? 'A platform default is configured — ask the owner to select it above to enable custom domains.'
                           : [
                               'Add a Cloudflare account in ',
                               a({ href: '/settings' }, 'Settings'),
                               ' to enable custom domains on this project, or ask the operator to configure the platform default.',
                             ]
                       : 'The project owner must add a Cloudflare account (or the operator must configure the platform default) before custom domains can be added.'
-                  )
+                  );
+                }
+              )
+            );
+          }
+          // Full section — CF route is available.
+          if (!cf?.selected) return null;
+          return Section(
+            {
+              title: 'Custom domains',
+              subtitle: 'Add branded URLs that route to this project via Cloudflare Tunnel.',
+              action: reactive(showDomainHelp, (show) =>
+                button(
+                  {
+                    className: 'btn btn--ghost btn--small',
+                    onclick: () => {
+                      showDomainHelp.value = !showDomainHelp.value;
+                    },
+                  },
+                  show ? 'Hide help' : 'How does this work?'
                 )
-              : div()
-        ),
-        reactive(cloudflare, (cf) =>
-          cf?.selected
-            ? div(
-                { className: 'settings' },
-                // Add-domain form
-                div(
-                  { className: 'settings__row' },
-                  input({
-                    className: 'settings__input',
-                    type: 'text',
-                    placeholder: 'myapp.com',
-                    ...bindValue(draftDomain),
-                  }),
-                  reactive(
-                    // Combine both signals so the button re-evaluates its
-                    // `disabled` state when EITHER changes — `addingDomain`
-                    // (Adding… → Add domain) OR `draftDomain` (empty input →
-                    // enable). Subscribing to only `addingDomain` leaves the
-                    // button stuck disabled because the reactive callback
-                    // never re-runs when the user types into the input.
-                    computed(
-                      [addingDomain, draftDomain],
-                      (busy, draft) => ({ busy, hasText: draft.trim().length > 0 })
-                    ),
-                    ({ busy, hasText }) =>
-                      button(
-                        {
-                          className: 'btn btn--primary',
-                          onclick: onAddDomain,
-                          disabled: busy || !hasText,
-                        },
-                        busy ? 'Adding…' : 'Add domain'
-                      )
-                  )
-                ),
-                // Per-domain list — each row shows hostname, status badge,
-                // CNAME instruction (when pending/failed), and action buttons.
-                // Wrapped in reactive(customDomains) so add/remove/verify
-                // paint immediately.
-                reactive(
-                  // Subscribe to BOTH `customDomains` (add/remove/verify paint
-                  // new entries/status) AND `domainBusy` (Verify/Remove button
-                  // labels + disabled state). Subscribing to only customDomains
-                  // leaves the buttons stuck on "Verify" / enabled during the
-                  // in-flight window — clicking again early-returns safely but
-                  // the UI lies about what's happening.
-                  computed(
-                    [customDomains, domainBusy],
-                    (domains, busy) => ({ domains, busy })
+              ),
+            },
+            // CF binding picker — owner can swap accounts; collaborators see
+            // the disabled current selection. Reactive over BOTH cloudflare
+            // (option list / selected updates) AND cfBindingBusy (disabled
+            // state during PATCH).
+            reactive(
+              computed(
+                [cloudflare, cfBindingBusy],
+                (cf2, busy) => ({ cf: cf2, busy })
+              ),
+              ({ cf: cf2, busy }) => {
+                if (!cf2) return null;
+                const current = selectedPickerValue(cf2);
+                const isOwner =
+                  ownerId.value !== null &&
+                  authState.user.value?.id === ownerId.value;
+                const opts: VNode[] = [];
+                if (cf2.platformDefault) {
+                  opts.push(
+                    option({
+                      value: 'platform-default',
+                      selected: current === 'platform-default',
+                    }, `Platform default (operator) — ${cf2.platformDefault.cnameTarget}`)
+                  );
+                }
+                for (const acct of cf2.available) {
+                  opts.push(
+                    option({
+                      value: acct.id,
+                      selected: current === acct.id,
+                    }, `${acct.label || 'Untitled account'} — ${acct.cnameTarget}`)
+                  );
+                }
+                return div(
+                  {
+                    className: 'cf-binding-row',
+                    style: {
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                      marginBottom: '12px',
+                    },
+                  },
+                  label(
+                    {
+                      for: 'cf-account-picker',
+                      className: 'muted',
+                      style: { fontWeight: '600' },
+                    },
+                    'Routes through:'
                   ),
-                  ({ domains, busy }) =>
-                    domains.length === 0
-                      ? div()
-                      : ul(
-                          { className: 'domain-list' },
-                          ...domains.map((d) => {
-                            const isVerifying =
-                              busy?.hostname === d.hostname && busy.action === 'verify';
-                            const isRemoving =
-                              busy?.hostname === d.hostname && busy.action === 'remove';
-                            const isDiagnosing =
-                              busy?.hostname === d.hostname && busy.action === 'diagnose';
-                            const isReprobing =
-                              busy?.hostname === d.hostname && busy.action === 'reprobe';
-                            const isProbing =
-                              busy?.hostname === d.hostname && busy.action === 'probe';
-                            const cname = selectedCnameTarget(cf);
-                            return li(
-                              { className: 'domain-list__item', key: d.hostname },
-                              div(
-                                { className: 'domain-list__row' },
-                                // Status dot — green/amber/red so the row's
-                                // state is scannable without reading the badge.
-                                // Mirrors the badge color so dot+badge agree.
-                                span({
-                                  className: `domain-list__dot domain-list__dot--${d.status}`,
-                                }),
-                                code({ className: 'domain-list__hostname' }, d.hostname),
-                                statusBadge(d.status),
-                                div(
-                                  { className: 'domain-list__actions' },
-                                  // Verify button is useful for pending AND
-                                  // failed (retry after fixing the CNAME).
-                                  // Active domains don't need it but we still
-                                  // show it for the rare case of DNS drift
-                                  // (CNAME changed externally and the user
-                                  // wants to re-confirm).
-                                  button(
-                                    {
-                                      className: 'btn btn--secondary btn--small',
-                                      onclick: () => onVerifyDomain(d.hostname),
-                                      disabled: busy !== null || isVerifying,
-                                    },
-                                    isVerifying ? 'Verifying…' : 'Verify'
-                                  ),
-                                  // Diagnose — read-only snapshot of why the
-                                  // domain isn't working. Cheap; safe to click
-                                  // repeatedly. Doesn't take the global busy
-                                  // slot from verify/remove (different action
-                                  // tag) but the button itself shows loading.
-                                  button(
-                                    {
-                                      className: 'btn btn--ghost btn--small',
-                                      onclick: () => onDiagnoseDomain(d.hostname),
-                                      disabled: isDiagnosing,
-                                    },
-                                    isDiagnosing ? 'Diagnosing…' : 'Diagnose'
-                                  ),
-                                  // Re-provision — destructive (restarts the
-                                  // cloudflared Deployment). Confirm handler
-                                  // warns about the platform-default blast
-                                  // radius. Disabled during any in-flight row
-                                  // action to avoid racing with verify.
-                                  button(
-                                    {
-                                      className: 'btn btn--ghost btn--small',
-                                      onclick: () => onReprobeDomain(d.hostname),
-                                      disabled: busy !== null || isReprobing,
-                                    },
-                                    isReprobing ? 'Re-provisioning…' : 'Re-provision'
-                                  ),
-                                  // Probe — active HTTP probe (internal bypass-CF
-                                  // + external full-CF-path). The diagnostic to
-                                  // reach for when /diagnose says everything's
-                                  // fine but you're still seeing 503. Cheap
-                                  // (read-only, no mutations); doesn't take the
-                                  // global busy slot.
-                                  button(
-                                    {
-                                      className: 'btn btn--ghost btn--small',
-                                      onclick: () => onProbeDomain(d.hostname),
-                                      disabled: isProbing,
-                                    },
-                                    isProbing ? 'Probing…' : 'Probe'
-                                  ),
-                                  button(
-                                    {
-                                      className: 'btn btn--ghost btn--small',
-                                      onclick: () => onRemoveDomain(d.hostname),
-                                      disabled: busy !== null || isRemoving,
-                                    },
-                                    isRemoving ? 'Removing…' : 'Remove'
+                  select(
+                    {
+                      id: 'cf-account-picker',
+                      className: 'settings__input',
+                      style: { minWidth: '320px' },
+                      disabled: !isOwner || busy,
+                      onchange: (e: Event) => {
+                        const next = (e.target as HTMLSelectElement).value;
+                        void onCfBindingChange(next);
+                      },
+                    },
+                    ...opts
+                  ),
+                  busy ? span({ className: 'muted' }, 'Switching…') : null
+                );
+              }
+            ),
+            p(
+              { className: 'muted' },
+              'Attach a domain you own (e.g. ',
+              code('myapp.com'),
+              ') so this project is reachable at a branded URL. The domain ',
+              strong('must be on Cloudflare'),
+              ' — add a proxied (orange-cloud) CNAME pointing at ',
+              code(selectedCnameTarget(cf)),
+              ' ',
+              copyButton(selectedCnameTarget(cf)),
+              ', then click Verify. SSL is auto-issued via Cloudflare Universal SSL.'
+            ),
+            // Inline help panel — toggled by the action button. Reads
+            // cloudflare.value directly for the CNAME target because it's
+            // stable within a single selected route.
+            reactive(showDomainHelp, (show) =>
+              show && cloudflare.value?.selected
+                ? div(
+                    {
+                      className: 'domain-help',
+                      style: {
+                        margin: '12px 0px',
+                        padding: '16px 20px',
+                        background: 'var(--bg-subtle, #f6f8fa)',
+                        border: '1px solid var(--border, #d0d7de)',
+                        borderRadius: '8px',
+                      },
+                    },
+                    h3(
+                      { style: { marginTop: '0', marginBottom: '12px' } },
+                      'How custom domains work'
+                    ),
+                    ol(
+                      li(
+                        strong('Add your domain. '),
+                        'Type the hostname (e.g. ',
+                        code('myapp.com'),
+                        ' or ',
+                        code('www.myapp.com'),
+                        ') into the box below and click ',
+                        strong('Add domain'),
+                        '. It appears in the list as ',
+                        span({ className: 'badge badge--pending' }, 'Pending'),
+                        '.'
+                      ),
+                      li(
+                        strong('Create a CNAME record at your registrar. '),
+                        'Log into wherever the DNS for your domain lives (Cloudflare, Namecheap, GoDaddy, Route 53, …) and add:',
+                        ul(
+                          li(strong('Type: '), code('CNAME')),
+                          li(strong('Name / Host: '), code('myapp.com'), ' (or the subdomain you want, e.g. ', code('www'), ')'),
+                          li(
+                            strong('Target / Points to: '),
+                            code(selectedCnameTarget(cloudflare.value)),
+                            ' ',
+                            copyButton(selectedCnameTarget(cloudflare.value))
+                          )
+                        )
+                      ),
+                      li(
+                        strong('Use a Cloudflare-managed domain. '),
+                        'Your domain ',
+                        strong('must'),
+                        ' be on Cloudflare for custom-domain routing to work. The CNAME target (',
+                        code(selectedCnameTarget(cloudflare.value)),
+                        ') is an internal Cloudflare Tunnel hostname that returns a non-routable address — Cloudflare only intercepts it when the parent zone is on Cloudflare. If your domain is at another registrar (Namecheap, GoDaddy, Z.com, Route 53, …), move its nameservers to Cloudflare first (free) at dash.cloudflare.com → Add a Site. Then add the CNAME in the Cloudflare dashboard as a Proxied (orange-cloud) record so SSL is auto-issued via Cloudflare Universal SSL.'
+                      ),
+                      li(
+                        strong('Wait for DNS propagation. '),
+                        'Usually 1–5 minutes. Some registrars can take up to 30. You can check with ',
+                        code('dig myapp.com'),
+                        ' or ',
+                        code('nslookup myapp.com'),
+                        ' — propagation is done when the CNAME answer matches the target.'
+                      ),
+                      li(
+                        strong('Click Verify. '),
+                        'We do a public DNS lookup and confirm the CNAME points at our tunnel. On match, the status flips to ',
+                        span({ className: 'badge badge--success' }, 'Active'),
+                        ' and the domain is live.'
+                      ),
+                      li(
+                        strong('First visit may take a few minutes. '),
+                        'For a brand-new hostname, the Cloudflare Universal SSL cert takes 5–60 min to issue on the first request; subsequent domains on the same zone are fast. Until the cert is ready, a Cloudflare SSL handshake page may appear — refresh after a few minutes.'
+                      )
+                    ),
+                    p(
+                      { className: 'muted', style: { marginTop: '12px', marginBottom: '0' } },
+                      strong('Tips: '),
+                      'the domain must be managed by Cloudflare — this platform routes traffic through a Cloudflare Tunnel, which only works when CF controls the zone. If your domain is at another registrar, transfer its nameservers to Cloudflare (free) at dash.cloudflare.com → Add a Site. Apex domains (',
+                      code('myapp.com'),
+                      ') work on Cloudflare via CNAME flattening. Wildcard custom domains (',
+                      code('*.myapp.com'),
+                      ') are not supported yet. Removing a domain cleans up both the DNS routing and the tunnel rule.'
+                    )
+                  )
+                : null
+            ),
+            // Add-domain form. Reactive over addingDomain + draftDomain so
+            // the button's disabled state tracks both.
+            div(
+              { className: 'settings__row' },
+              input({
+                className: 'settings__input',
+                type: 'text',
+                placeholder: 'myapp.com',
+                ...bindValue(draftDomain),
+              }),
+              reactive(
+                computed(
+                  [addingDomain, draftDomain],
+                  (busy, draft) => ({ busy, hasText: draft.trim().length > 0 })
+                ),
+                ({ busy, hasText }) =>
+                  button(
+                    {
+                      className: 'btn btn--primary',
+                      onclick: onAddDomain,
+                      disabled: busy || !hasText,
+                    },
+                    busy ? 'Adding…' : 'Add domain'
+                  )
+              )
+            ),
+            // Per-domain list. Reactive over BOTH customDomains AND domainBusy
+            // so verify/remove buttons reflect in-flight state.
+            reactive(
+              computed(
+                [customDomains, domainBusy],
+                (domains, busy) => ({ domains, busy })
+              ),
+              ({ domains, busy }) =>
+                domains.length === 0
+                  ? null
+                  : ul(
+                      { className: 'domain-list' },
+                      ...domains.map((d) => {
+                        const isVerifying =
+                          busy?.hostname === d.hostname && busy.action === 'verify';
+                        const isRemoving =
+                          busy?.hostname === d.hostname && busy.action === 'remove';
+                        const isDiagnosing =
+                          busy?.hostname === d.hostname && busy.action === 'diagnose';
+                        const isReprobing =
+                          busy?.hostname === d.hostname && busy.action === 'reprobe';
+                        const isProbing =
+                          busy?.hostname === d.hostname && busy.action === 'probe';
+                        const cname = selectedCnameTarget(cf);
+                        return li(
+                          { className: 'domain-list__item', key: d.hostname },
+                          div(
+                            { className: 'domain-list__row' },
+                            span({
+                              className: `domain-list__dot domain-list__dot--${d.status}`,
+                            }),
+                            code({ className: 'domain-list__hostname' }, d.hostname),
+                            statusBadge(d.status),
+                            div(
+                              { className: 'domain-list__actions' },
+                              button(
+                                {
+                                  className: 'btn btn--secondary btn--small',
+                                  onclick: () => onVerifyDomain(d.hostname),
+                                  disabled: busy !== null || isVerifying,
+                                },
+                                isVerifying ? 'Verifying…' : 'Verify'
+                              ),
+                              button(
+                                {
+                                  className: 'btn btn--ghost btn--small',
+                                  onclick: () => onDiagnoseDomain(d.hostname),
+                                  disabled: isDiagnosing,
+                                },
+                                isDiagnosing ? 'Diagnosing…' : 'Diagnose'
+                              ),
+                              button(
+                                {
+                                  className: 'btn btn--ghost btn--small',
+                                  onclick: () => onReprobeDomain(d.hostname),
+                                  disabled: busy !== null || isReprobing,
+                                },
+                                isReprobing ? 'Re-provisioning…' : 'Re-provision'
+                              ),
+                              button(
+                                {
+                                  className: 'btn btn--ghost btn--small',
+                                  onclick: () => onProbeDomain(d.hostname),
+                                  disabled: isProbing,
+                                },
+                                isProbing ? 'Probing…' : 'Probe'
+                              ),
+                              button(
+                                {
+                                  className: 'btn btn--ghost btn--small',
+                                  onclick: () => onRemoveDomain(d.hostname),
+                                  disabled: busy !== null || isRemoving,
+                                },
+                                isRemoving ? 'Removing…' : 'Remove'
+                              )
+                            )
+                          ),
+                          d.status === 'active'
+                            ? null
+                            : div(
+                                { className: 'domain-list__hint muted' },
+                                d.status === 'failed' && d.lastError
+                                  ? p({ className: 'form__error' }, d.lastError)
+                                  : null,
+                                p(
+                                  'Add this CNAME on Cloudflare (domain must be CF-managed, proxied orange-cloud):',
+                                  ul(
+                                    li(strong('Name/Host: '), code(d.hostname)),
+                                    li(
+                                      strong('Target/Points to: '),
+                                      code(cname),
+                                      ' ',
+                                      copyButton(cname)
+                                    ),
+                                    li(
+                                      'Record must be Proxied (orange cloud), not DNS-only.'
+                                    )
                                   )
                                 )
                               ),
-                              // CNAME instruction — shown when not active so
-                              // the user knows what to add. Failed domains
-                              // also show lastError inline.
-                              d.status === 'active'
-                                ? div()
-                                : div(
-                                    { className: 'domain-list__hint muted' },
-                                    d.status === 'failed' && d.lastError
-                                      ? p({ className: 'form__error' }, d.lastError)
-                                      : div(),
-                                    p(
-                                      'Add this CNAME on Cloudflare (domain must be CF-managed, proxied orange-cloud):',
-                                      ul(
-                                        li(strong('Name/Host: '), code(d.hostname)),
-                                        li(
-                                          strong('Target/Points to: '),
-                                          code(cname),
-                                          ' ',
-                                          copyButton(cname)
-                                        ),
-                                        li(
-                                          'Record must be Proxied (orange cloud), not DNS-only.'
-                                        )
-                                      )
-                                    )
-                                  ),
-                              // Inline diagnostic panel. Shown only when the
-                              // user has clicked Diagnose for this hostname.
-                              // Reactive over the per-hostname state slice so
-                              // other domains' panels aren't re-rendered on
-                              // unrelated state changes.
-                              reactive(
-                                computed(
-                                  [diagnosis],
-                                  (map) => map[d.hostname]
-                                ),
-                                (entry) => (entry ? diagnosisPanel(entry) : div())
-                              ),
-                              // Inline probe panel. Shown when the user has
-                              // clicked Probe for this hostname — renders
-                              // the active HTTP probe results (internal +
-                              // external status codes + CF headers) with a
-                              // combined verdict pointing at the failing
-                              // layer. Separate from `diagnosis` (static
-                              // snapshot) so re-running one doesn't blow
-                              // away the other.
-                              reactive(
-                                computed(
-                                  [probe],
-                                  (map) => map[d.hostname]
-                                ),
-                                (entry) => (entry ? probePanel(entry) : div())
-                              )
-                            );
-                          })
-                        )
-                ),
-                reactive(domainMessage, (msg) =>
-                  msg
-                    ? p(
-                        { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                        msg.text
-                      )
-                    : div()
-                )
-              )
-            : div()
-        ),
+                          reactive(
+                            computed(
+                              [diagnosis],
+                              (map) => map[d.hostname]
+                            ),
+                            (entry) => (entry ? diagnosisPanel(entry) : null)
+                          ),
+                          reactive(
+                            computed(
+                              [probe],
+                              (map) => map[d.hostname]
+                            ),
+                            (entry) => (entry ? probePanel(entry) : null)
+                          )
+                        );
+                      })
+                    )
+            ),
+            reactive(domainMessage, (msg) =>
+              msg
+                ? p(
+                    { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
+                    msg.text
+                  )
+                : null
+            )
+          );
+        }),
         // ─── Re-upload zip section (zip-sourced projects only) ──────────────
         // Visible only when sourceKind='zip'. Renders a file picker that
         // inspects the chosen zip client-side (preview name + script count)
@@ -1520,20 +1480,11 @@ export function SettingsPage(props: { projectId: string }): VNode {
         // the user's prior script picks when names still match, and triggers
         // an immediate deployment.
         s.sourceKind === 'zip'
-          ? div(
-              { className: 'page__header page__header--compact', style: { marginTop: '32px' } },
-              h2({ className: 'detail__heading' }, 'Re-upload zip')
-            )
-          : div(),
-        s.sourceKind === 'zip'
-          ? p(
-              { className: 'muted' },
-              'Push a fresh zip to deploy an updated snapshot of this project. The server re-detects scripts + layout and preserves your existing start/build picks when the script names still exist in the new package.json. A new deployment starts immediately after upload.'
-            )
-          : div(),
-        s.sourceKind === 'zip'
-          ? div(
-              { className: 'settings' },
+          ? Section(
+              {
+                title: 'Re-upload zip',
+                subtitle: 'Push a fresh zip to deploy an updated snapshot. Script picks are preserved when names still exist.',
+              },
               s.zipUploadedAt
                 ? p(
                     { className: 'muted' },
@@ -1593,8 +1544,59 @@ export function SettingsPage(props: { projectId: string }): VNode {
                   : div()
               )
             )
-          : div()
+          : div(),
+        // ─── Danger zone ──────────────────────────────────────────────────────
+        // Mirrors Overview's danger zone. DELETE tears down all k8s resources
+        // (Deployment, Service, Ingress, cloudflared connector, custom-domain
+        // certs) and clears the DB row; Harbor images are retained. Two entry
+        // points (here + Overview) are intentional — both hit the same
+        // idempotent endpoint.
+        Section(
+          {
+            title: 'Danger zone',
+            subtitle: 'Deleting tears down all deployments, ingresses, certificates, env-vars, and VCS tokens. Harbor images are retained.',
+            danger: true,
+          },
+          reactive(deleting, (d) =>
+            button(
+              {
+                className: 'btn btn--danger',
+                onclick: onDeleteProject,
+                disabled: d,
+              },
+              d ? 'Deleting…' : 'Delete project'
+            )
+          )
+        )
       );
     })
   );
 }
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+/**
+ * Gear / cog icon for the Settings page header. Matches the inline-icon
+ * convention used across the redesigned pages: currentColor stroke, 2px
+ * weight, rounded line caps. Sized by the caller.
+ */
+function GearIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z' }),
+    svgPath({
+      d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+    })
+  );
+}
+

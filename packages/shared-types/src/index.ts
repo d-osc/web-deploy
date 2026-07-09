@@ -1483,6 +1483,40 @@ export interface PatCreateResponse {
 }
 
 /**
+ * PATCH body for `/api/me/tokens/:id`. All fields optional — absent fields
+ * keep their current value. Empty-string name is rejected server-side; pass
+ * nothing (or undefined) to leave the name untouched.
+ *
+ * `scopes` is re-normalized server-side (unknown values dropped, `read`
+ * ensured) — same rules as PatCreateRequest.
+ */
+export interface PatUpdateRequest {
+  name?: string;
+  scopes?: PatScope[];
+}
+
+/**
+ * Response shape for PATCH `/api/me/tokens/:id`. Mirrors PatCreateResponse
+ * minus tokenValue — editing metadata never reveals or rotates the raw
+ * token. (Use POST `/api/me/tokens/:id/regenerate` for rotation; it returns
+ * PatCreateResponse with the new raw value.)
+ */
+export interface PatUpdateResponse {
+  token: PersonalAccessToken;
+}
+
+/**
+ * Response shape for POST `/api/me/tokens/:id/regenerate`. Identical to
+ * PatCreateResponse — the regenerated raw value is shown exactly once and
+ * the previous raw token is invalidated immediately. Callers should display
+ * the banner UI (Copy + Delete + Dismiss) just like the create flow.
+ */
+export interface PatRegenerateResponse {
+  token: PersonalAccessToken;
+  tokenValue: string;
+}
+
+/**
  * Per-project role. Strict total order: viewer ⊂ collaborator ⊂ owner.
  *   viewer       — read-only: all GET endpoints + WS logs-stream
  *   collaborator — + deploy lifecycle + project config mutations
@@ -1572,6 +1606,8 @@ export type AuditAction =
   | 'member.remove'
   // PATs
   | 'pat.create'
+  | 'pat.update'
+  | 'pat.regenerate'
   | 'pat.revoke'
   // env vars
   | 'env_var.set'
@@ -1615,6 +1651,8 @@ export type AuditAction =
  *   project.update        → { fieldsChanged: ['name', 'branch'] }
  *   member.role_change    → { from: 'collaborator', to: 'owner' }
  *   pat.create            → { name: 'laptop-cli', prefix: 'wdp_abc1…' }
+ *   pat.update            → { name: 'laptop-cli', touched: { name: true, scopes: true } }
+ *   pat.regenerate        → { name: 'laptop-cli', prefix: 'wdp_def2…' }
  */
 export interface AuditEvent {
   id: string;

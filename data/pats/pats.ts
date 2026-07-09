@@ -59,5 +59,16 @@ export const pats = [
       "read"
     ],
     "createdAt": "2026-07-01T15:10:50.745Z"
+  },
+  {
+    "id": "b1973caf-a46c-4924-9dff-8a4cd83cff45",
+    "userId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "name": "test",
+    "tokenHash": "923572e1a9acd2ab14f836133d1b4f975cfb9cfc9532b59019bd7d95f950bd09",
+    "prefix": "hZ10s2Zg",
+    "scopes": [
+      "read"
+    ],
+    "createdAt": "2026-07-09T12:31:43.609Z"
   }
 ];

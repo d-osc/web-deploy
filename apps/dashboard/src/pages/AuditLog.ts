@@ -1,7 +1,5 @@
 import {
   div,
-  h1,
-  h2,
   p,
   button,
   span,
@@ -15,10 +13,14 @@ import {
   tr,
   th,
   td,
+  svgSvg,
+  svgPath,
 } from '@elitjs/el';
 import { createState, reactive } from '@elitjs/state';
+import type { VNode } from '@elitjs/core';
 import type { AuditEvent, Project } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
+import { PageHeader, Section, SectionEmpty } from '../components/ProjectSection.ts';
 
 /**
  * Actions grouped for badge coloring. Destructive/remove actions render in
@@ -171,148 +173,155 @@ export function AuditLogPage() {
 
   return div(
     { className: 'container' },
-    div(
-      { className: 'page__header' },
-      h1({ className: 'page__title' }, 'Audit log'),
-      p(
-        { className: 'muted' },
-        'Every meaningful mutation, captured with actor + timestamp + target. Admins see all events; others see their own activity and events on projects they can access.'
-      )
-    ),
-    div(
-      { className: 'audit-filters' },
-      div(
-        { className: 'form__field' },
-        span({ className: 'audit-filters__label' }, 'Project'),
-        reactive(projects, (list) =>
-          select(
-            {
-              className: 'settings__input',
-              value: formProject.value,
-              onchange: (e: Event) => {
-                formProject.value = (e.target as HTMLSelectElement).value;
-              },
-            },
-            option({ value: '' }, 'All visible projects'),
-            ...list.map((p) => option({ value: p.id }, p.name))
-          )
-        )
-      ),
-      div(
-        { className: 'form__field' },
-        span({ className: 'audit-filters__label' }, 'Action'),
-        input({
-          type: 'text',
-          className: 'settings__input',
-          placeholder: 'e.g. project. or deployment.create',
-          value: formAction.value,
-          oninput: (e: Event) => {
-            formAction.value = (e.target as HTMLInputElement).value;
-          },
-        })
-      ),
-      div(
-        { className: 'form__field' },
-        span({ className: 'audit-filters__label' }, 'Actor'),
-        input({
-          type: 'text',
-          className: 'settings__input',
-          placeholder: 'filtering by username is not yet supported',
-          disabled: true,
-          value: formActor.value,
-          oninput: (e: Event) => {
-            formActor.value = (e.target as HTMLInputElement).value;
-          },
-        })
-      ),
-      div(
-        { className: 'form__field audit-filters__apply' },
-        button(
+    PageHeader({
+      icon: HistoryIcon(18),
+      title: 'Audit log',
+      subtitle:
+        'Every meaningful mutation, captured with actor + timestamp + target. Admins see all events; others see their own activity and events on projects they can access.',
+    }),
+    Section(
+      {
+        title: 'Filters',
+        subtitle: 'Narrow the view by project or action prefix.',
+        action: button(
           {
-            className: 'btn btn--primary',
+            className: 'btn btn--primary btn--sm',
             onclick: () => applyFilter(),
           },
           'Apply'
-        )
-      )
-    ),
-    reactive(state, (s) => {
-      if (s.kind === 'loading') {
-        return p({ className: 'muted' }, 'Loading…');
-      }
-      if (s.kind === 'error') {
-        return p({ className: 'form__error' }, s.message);
-      }
-      if (s.events.length === 0) {
-        return p(
-          { className: 'muted' },
-          'No events match the current filter.'
-        );
-      }
-      return div(
-        { className: 'panel' },
-        table(
-          { className: 'audit-table' },
-          thead(
-            tr(
-              th('Time'),
-              th('Actor'),
-              th('Action'),
-              th('Target'),
-              th('Project'),
-              th('IP')
-            )
-          ),
-          tbody(
-            ...s.events.map((e) =>
-              tr(
-                td({ className: 'audit-cell__time' }, fmtTime(e.timestamp)),
-                td(
-                  e.actorUsername
-                    ? strong(e.actorUsername)
-                    : span({ className: 'muted' }, 'system')
-                ),
-                td(
-                  span(
-                    { className: `action-badge ${tint(e.action)}` },
-                    e.action
-                  )
-                ),
-                td(formatTarget(e)),
-                td(
-                  e.projectId
-                    ? reactive(projects, (list) => {
-                        const p = list.find((x) => x.id === e.projectId);
-                        return p
-                          ? span(p.name)
-                          : span({ className: 'muted' }, e.projectId!.slice(0, 8));
-                      })
-                    : span({ className: 'muted' }, '—')
-                ),
-                td(
-                  { className: 'audit-cell__ip' },
-                  e.ipAddress ?? span({ className: 'muted' }, '—')
-                )
-              )
+        ),
+      },
+      div(
+        { className: 'audit-filters' },
+        div(
+          { className: 'form__field' },
+          span({ className: 'audit-filters__label' }, 'Project'),
+          reactive(projects, (list) =>
+            select(
+              {
+                className: 'settings__input',
+                value: formProject.value,
+                onchange: (e: Event) => {
+                  formProject.value = (e.target as HTMLSelectElement).value;
+                },
+              },
+              option({ value: '' }, 'All visible projects'),
+              ...list.map((p) => option({ value: p.id }, p.name))
             )
           )
         ),
-        s.nextCursor
-          ? div(
-              { className: 'audit-loadmore' },
-              button(
-                {
-                  className: 'btn',
-                  disabled: s.loadingMore,
-                  onclick: () => loadMore(),
-                },
-                s.loadingMore ? 'Loading…' : 'Load more'
+        div(
+          { className: 'form__field' },
+          span({ className: 'audit-filters__label' }, 'Action'),
+          input({
+            type: 'text',
+            className: 'settings__input',
+            placeholder: 'e.g. project. or deployment.create',
+            value: formAction.value,
+            oninput: (e: Event) => {
+              formAction.value = (e.target as HTMLInputElement).value;
+            },
+          })
+        ),
+        div(
+          { className: 'form__field' },
+          span({ className: 'audit-filters__label' }, 'Actor'),
+          input({
+            type: 'text',
+            className: 'settings__input',
+            placeholder: 'filtering by username is not yet supported',
+            disabled: true,
+            value: formActor.value,
+            oninput: (e: Event) => {
+              formActor.value = (e.target as HTMLInputElement).value;
+            },
+          })
+        )
+      )
+    ),
+    Section(
+      {
+        title: 'Events',
+        subtitle: 'Newest first. Up to 50 per page — use Load more to page through.',
+      },
+      // Wrap in a stable div() so the reactive root tag never needs to
+      // swap between <p> (loading/error) and <div> (ready) — Elit locks
+      // the reactive root from the first render and can't patch across
+      // tag changes. The wrapper div stays put; only its children swap.
+      reactive(state, (s) =>
+        div(
+          { className: 'audit-events' },
+          s.kind === 'loading'
+            ? p({ className: 'muted' }, 'Loading…')
+            : s.kind === 'error'
+              ? p({ className: 'form__error' }, s.message)
+              : s.events.length === 0
+                ? SectionEmpty({ text: 'No events match the current filter.' })
+                : div(
+                    table(
+            { className: 'audit-table' },
+            thead(
+              tr(
+                th('Time'),
+                th('Actor'),
+                th('Action'),
+                th('Target'),
+                th('Project'),
+                th('IP')
+              )
+            ),
+            tbody(
+              ...s.events.map((e) =>
+                tr(
+                  td({ className: 'audit-cell__time' }, fmtTime(e.timestamp)),
+                  td(
+                    e.actorUsername
+                      ? strong(e.actorUsername)
+                      : span({ className: 'muted' }, 'system')
+                  ),
+                  td(
+                    span(
+                      { className: `action-badge ${tint(e.action)}` },
+                      e.action
+                    )
+                  ),
+                  td(formatTarget(e)),
+                  td(
+                    e.projectId
+                      ? reactive(projects, (list) => {
+                          const p = list.find((x) => x.id === e.projectId);
+                          return p
+                            ? span(p.name)
+                            : span({ className: 'muted' }, e.projectId!.slice(0, 8));
+                        })
+                      : span({ className: 'muted' }, '—')
+                  ),
+                  td(
+                    { className: 'audit-cell__ip' },
+                    e.ipAddress ?? span({ className: 'muted' }, '—')
+                  )
+                )
               )
             )
-          : span()
-      );
-    })
-  );
+          ),
+          s.nextCursor
+            ? div(
+                { className: 'audit-loadmore' },
+                button(
+                  {
+                    className: 'btn',
+                    disabled: s.loadingMore,
+                    onclick: () => loadMore(),
+                  },
+                  s.loadingMore ? 'Loading…' : 'Load more'
+                )
+              )
+            : span()
+                ) // inner div(table, loadmore)
+          ) // outer .audit-events wrapper
+        ) // reactive(state, …)
+      ) // Section "Events"
+    );
 }
 
 /**
@@ -356,4 +365,25 @@ function fmtTime(iso: string): string {
     minute: '2-digit',
     second: '2-digit',
   });
+}
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+function HistoryIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M3 3v5h5' }),
+    svgPath({ d: 'M3.05 13A9 9 0 1 0 6 5.3L3 8' }),
+    svgPath({ d: 'M12 7v5l4 2' }),
+  );
 }

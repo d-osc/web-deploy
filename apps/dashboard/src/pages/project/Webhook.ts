@@ -1,33 +1,26 @@
-import { div, h2, h3, p, button, input } from '@elitjs/el';
+import { div, p, button, input, span, svgSvg, svgPath, svgRect } from '@elitjs/el';
 import { reactive, createState, bindValue } from '@elitjs/state';
 import type { VNode } from '@elitjs/core';
 import type { WebhookConfig } from '@web-deploy/shared-types';
 import { api } from '../../api/client.ts';
+import { PageHeader, Section } from '../../components/ProjectSection.ts';
 
 /**
  * Display label for the git provider. For 'custom' (raw git URL via Git clone
  * tab) we infer GitHub vs GitLab from the configured events array so the
  * copy matches what the user actually sees on their git host. Falls back to
- * a generic "your git host" when we can't infer (e.g. self-hosted Gitea).
+ * a generic "your git host" when we can't infer.
  */
 function providerLabel(provider: string, webhook: WebhookConfig | null): string {
   if (provider === 'github') return 'GitHub';
   if (provider === 'gitlab') return 'GitLab';
   if (!webhook) return 'your git host';
-  // Custom provider — sniff from events array (server's buildConfig picks
-  // github-style events for github.com URLs, gitlab-style for gitlab.com).
   const evs = webhook.events;
   if (evs.includes('push') || evs.includes('pull_request')) return 'GitHub (inferred)';
   if (evs.includes('Push Hook') || evs.includes('Merge Request Hook')) return 'GitLab (inferred)';
   return 'your git host';
 }
 
-/**
- * Whether a state's project is "custom-provider with a github.com URL" — i.e.,
- * a Git-clone-tab project whose pasted URL points at GitHub. Used to decide
- * whether to show the auto-provision button (only meaningful when we can
- * resolve owner/repo and use the stored OAuth token).
- */
 function isGithubCustomUrl(s: { kind: 'ready'; provider: string; webhook: WebhookConfig | null }): boolean {
   if (s.provider !== 'custom' || !s.webhook) return false;
   const evs = s.webhook.events;
@@ -42,24 +35,18 @@ type WebhookPageState =
       provider: string;
       branch: string;
       webhook: WebhookConfig | null;
-      /** Suggested public URL — origin the dashboard was loaded from. Same
-       *  value the server uses to build the Payload URL on GET /webhook.
-       *  Empty when window.location is unavailable (SSR pre-hydration). */
       currentOrigin: string;
     };
 
 /**
- * Webhook tab — shows the per-project push webhook URL/secret that the user
- * must register with their git provider. Secret can be rotated; reveal toggle
- * masks by default (48 dots). Provider/branch come from the project record
- * for the descriptive sentence.
+ * Webhook tab — shows the per-project push webhook URL/secret the user
+ * registers with their git provider. Secret can be rotated; reveal toggle
+ * masks by default (48 dots). Provider/branch come from the project record.
  *
- * The webhook config endpoint 404s gracefully when no webhook exists yet, so
- * we swallow that and show "No webhook configured." rather than erroring the
- * whole page.
- *
- * Lifted from ProjectDetail.ts lines 701–725 (webhook section),
- * 124–156 (rotate + copy handlers), and 802–872 (webhookCard).
+ * Redesign: PageHeader + a Configuration section with definition-list
+ * rows (Label | Value | inline actions) + a Rotate-secret action row +
+ * optional Auto-provision-on-GitHub section. State shape + handlers
+ * unchanged.
  */
 export function WebhookPage(props: { projectId: string }): VNode {
   const { projectId } = props;
@@ -71,8 +58,6 @@ export function WebhookPage(props: { projectId: string }): VNode {
   async function reload() {
     state.value = { kind: 'loading' };
     try {
-      // Webhook config 404s when not yet provisioned — that's a valid state,
-      // not an error. Treat it as "no webhook".
       const [project, webhook] = await Promise.all([
         api.getProject(projectId),
         api.getWebhookConfig(projectId).catch(() => null),
@@ -82,10 +67,6 @@ export function WebhookPage(props: { projectId: string }): VNode {
         provider: project.gitSource.provider,
         branch: project.gitSource.branch,
         webhook,
-        // window.location.origin is the URL the dashboard was loaded from.
-        // For dev-with-tunnel setups, this is the public URL GitHub should
-        // call. For prod, it's the canonical domain. Either way, the user
-        // can override it in the textbox before provisioning.
         currentOrigin: typeof window !== 'undefined' ? window.location.origin : '',
       };
     } catch (err) {
@@ -97,7 +78,7 @@ export function WebhookPage(props: { projectId: string }): VNode {
     if (busy.value) return;
     if (
       !window.confirm(
-        'Rotate webhook secret? You will need to update the secret in your git provider immediately.'
+        'Rotate webhook secret? You will need to update the secret in your git provider immediately.',
       )
     )
       return;
@@ -120,10 +101,7 @@ export function WebhookPage(props: { projectId: string }): VNode {
     }
   }
 
-  // ─── Auto-provision on GitHub (GitHub projects only) ──────────────────────
-  // The server uses the calling user's stored OAuth token (from "Import from
-  // GitHub") to call GitHub's webhook API on their behalf. Saves the
-  // copy/paste dance for users who already connected GitHub to the dashboard.
+  // ─── Auto-provision on GitHub ──────────────────────────────────────────
   const provisionUrl = createState('');
   const provisioning = createState(false);
   const provisionMessage = createState<{ kind: 'error' | 'success'; text: string } | null>(null);
@@ -168,122 +146,85 @@ export function WebhookPage(props: { projectId: string }): VNode {
 
   reload();
 
-  function webhookCard(cfg: WebhookConfig, providerLabel: string): VNode {
-    const maskedSecret = '•'.repeat(48);
-    return div(
-      { className: 'webhook__card' },
-      div(
-        { className: 'webhook__field' },
-        div({ className: 'webhook__label' }, 'Payload URL'),
-        div(
-          { className: 'webhook__value webhook__value--mono' },
-          cfg.url,
-          button({ className: 'btn', onclick: () => copy(cfg.url) }, 'Copy')
-        )
-      ),
-      div(
-        { className: 'webhook__field' },
-        div({ className: 'webhook__label' }, 'Content type'),
-        div({ className: 'webhook__value' }, cfg.contentType)
-      ),
-      div(
-        { className: 'webhook__field' },
-        div({ className: 'webhook__label' }, 'Secret'),
-        div(
-          { className: 'webhook__value webhook__value--mono' },
-          reactive(reveal, (r) => (r ? cfg.secret : maskedSecret)),
-          button(
-            { className: 'btn', onclick: () => { reveal.value = !reveal.value; } },
-            reactive(reveal, (r) => (r ? 'Hide' : 'Reveal'))
-          ),
-          button({ className: 'btn', onclick: () => copy(cfg.secret) }, 'Copy')
-        )
-      ),
-      div(
-        { className: 'webhook__field' },
-        div({ className: 'webhook__label' }, 'Events'),
-        div(
-          { className: 'webhook__value' },
-          `${providerLabel}: ${cfg.events.join(', ')} (branch filter: ${cfg.branch})`
-        )
-      ),
-      div(
-        { className: 'webhook__field' },
-        div({ className: 'webhook__label' }, 'Local dev hint'),
-        div(
-          { className: 'webhook__value muted' },
-          'Use a tunnel (ngrok/cloudflared) to expose localhost:4000 so git providers can deliver.'
-        )
-      ),
-      div(
-        { className: 'envvar__actions' },
-        reactive(busy, (b) =>
-          button(
-            {
-              className: 'btn',
-              onclick: onRotateSecret,
-              disabled: b,
-            },
-            b ? 'Rotating…' : 'Rotate secret'
-          )
-        )
-      )
-    );
-  }
-
   return div(
     reactive(state, (s) => {
       if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
       if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
+      const providerName = providerLabel(s.provider, s.webhook);
       return div(
-        div(
-          { className: 'page__header page__header--compact' },
-          h2({ className: 'detail__heading' }, 'Webhook')
-        ),
-        p(
-          { className: 'muted' },
-          `Auto-deploys on push to "${s.branch}". Register this URL + secret in your ${providerLabel(s.provider, s.webhook)} webhook settings.`
-        ),
-        s.webhook
-          ? webhookCard(s.webhook, providerLabel(s.provider, s.webhook))
-          : p({ className: 'muted' }, 'No webhook configured.'),
-        // For 'custom' (Git clone) projects, surface the security trade-off:
-        // we accept unsigned webhooks so any host works, but the user should
-        // know that. Hidden for github/gitlab — they always use signatures.
-        s.provider === 'custom'
-          ? p(
-              { className: 'muted', style: { marginTop: '12px', fontSize: '13px' } },
-              'Note: custom-provider webhooks are accepted with or without a signature. For best security, configure your git host to sign deliveries (HMAC-SHA256 for GitHub-style, plain token for GitLab-style) using the secret shown above.'
-            )
-          : div(),
+        PageHeader({
+          icon: WebhookIcon(18),
+          title: 'Webhook',
+          subtitle: `Auto-deploys on push to "${s.branch}".`,
+        }),
         reactive(message, (msg) =>
           msg
             ? p(
                 { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                msg.text
+                msg.text,
               )
-            : div()
+            : null,
         ),
-        // ─── Auto-provision section (GitHub only) ──────────────────────────
-        // Visible when provider=github OR provider=custom with a github.com URL.
-        // Uses the user's stored OAuth token (from "Import from GitHub") to
-        // register the webhook on the repo via GitHub API. For custom-provider
-        // projects we parse owner/repo out of the pasted URL server-side.
-        // The textbox defaults to the dashboard's own origin (works in dev
-        // only if loaded through a tunnel; in prod that's the canonical URL).
-        (s.provider === 'github' || isGithubCustomUrl(s))
-          ? div(
-              { className: 'webhook__auto', style: { marginTop: '24px' } },
-              h3({ className: 'webhook__auto-title' }, 'Set up on GitHub automatically'),
-              p(
-                { className: 'muted' },
-                'Uses your dashboard GitHub connection (from "Import from GitHub") to register the webhook on the repo via GitHub API. Saves the copy/paste above.'
-              ),
+        s.webhook
+          ? Section(
+              {
+                title: 'Configuration',
+                subtitle: `Register this URL + secret in your ${providerName} webhook settings.`,
+              },
+              ...webhookFields(s.webhook, providerName, reveal, copy),
               div(
-                { className: 'webhook__auto-row' },
+                { className: 'webhook-field' },
+                div({ className: 'webhook-field__label' }, 'Local dev'),
+                div(
+                  { className: 'webhook-field__value' },
+                  span(
+                    { className: 'webhook-field__text', style: { color: 'var(--text-muted)' } },
+                    'Use a tunnel (ngrok / cloudflared) to expose localhost:4000 so git providers can deliver.',
+                  ),
+                ),
+              ),
+              // Rotate secret action — full-width row below the field list.
+              div(
+                { className: 'webhook-field', style: { borderBottom: 'none' } },
+                div({ className: 'webhook-field__label' }, 'Secret'),
+                div(
+                  { className: 'webhook-field__value', style: { fontFamily: 'inherit' } },
+                  reactive(busy, (b) =>
+                    button(
+                      {
+                        className: 'btn btn--ghost btn--sm',
+                        onclick: onRotateSecret,
+                        disabled: b,
+                      },
+                      b ? 'Rotating…' : 'Rotate secret',
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : Section(
+              { title: 'Configuration' },
+              p({ className: 'muted' }, 'No webhook configured.'),
+            ),
+        // Custom-provider security note (kept from the legacy layout).
+        s.provider === 'custom'
+          ? p(
+              { className: 'muted', style: { fontSize: '13px', margin: '-8px 0 16px' } },
+              'Note: custom-provider webhooks are accepted with or without a signature. For best security, configure your git host to sign deliveries using the secret shown above.',
+            )
+          : null,
+        (s.provider === 'github' || isGithubCustomUrl(s))
+          ? Section(
+              {
+                title: 'Auto-provision on GitHub',
+                subtitle:
+                  'Uses your dashboard GitHub connection (from "Import from GitHub") to register the webhook on the repo via the GitHub API.',
+              },
+              div(
+                { className: 'token-card__row' },
                 input({
                   type: 'url',
-                  className: 'webhook__auto-input',
+                  className: 'token-card__input form__input',
                   placeholder: 'https://your-tunnel.example.com',
                   ...bindValue(provisionUrl),
                 }),
@@ -294,27 +235,149 @@ export function WebhookPage(props: { projectId: string }): VNode {
                       onclick: onProvision,
                       disabled: p2,
                     },
-                    p2 ? 'Setting up…' : 'Set up on GitHub'
-                  )
-                )
+                    p2 ? 'Setting up…' : 'Set up on GitHub',
+                  ),
+                ),
               ),
               s.currentOrigin
                 ? p(
-                    { className: 'muted', style: { fontSize: '12px' } },
-                    `Hint: this dashboard was loaded from ${s.currentOrigin}. Use a publicly reachable URL (tunnel in dev, real domain in prod) — GitHub must be able to reach it.`
+                    { className: 'token-card__hint' },
+                    `Hint: this dashboard was loaded from ${s.currentOrigin}. Use a publicly reachable URL (tunnel in dev, real domain in prod) — GitHub must be able to reach it.`,
                   )
                 : div(),
               reactive(provisionMessage, (msg) =>
                 msg
                   ? p(
                       { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                      msg.text
+                      msg.text,
                     )
-                  : div()
-              )
+                  : null,
+              ),
             )
-          : div()
+          : null,
       );
-    })
+    }),
+  );
+}
+
+function webhookFields(
+  cfg: WebhookConfig,
+  providerName: string,
+  reveal: ReturnType<typeof createState<boolean>>,
+  copy: (text: string) => void,
+): VNode[] {
+  const maskedSecret = '•'.repeat(48);
+  return [
+    field(
+      'Payload URL',
+      div(
+        { className: 'webhook-field__value' },
+        span({ className: 'webhook-field__text' }, cfg.url),
+        div(
+          { className: 'webhook-field__actions' },
+          button(
+            { className: 'btn btn--ghost btn--sm', onclick: () => copy(cfg.url) },
+            CopyIcon(14),
+            'Copy',
+          ),
+        ),
+      ),
+    ),
+    field(
+      'Content type',
+      div(
+        { className: 'webhook-field__value' },
+        span({ className: 'webhook-field__text' }, cfg.contentType),
+      ),
+    ),
+    field(
+      'Secret',
+      div(
+        { className: 'webhook-field__value' },
+        reactive(reveal, (r) => span({ className: 'webhook-field__text' }, r ? cfg.secret : maskedSecret)),
+        div(
+          { className: 'webhook-field__actions' },
+          reactive(reveal, (r) =>
+            button(
+              {
+                className: 'btn btn--ghost btn--sm',
+                onclick: () => { reveal.value = !reveal.value; },
+              },
+              r ? 'Hide' : 'Reveal',
+            ),
+          ),
+          button(
+            { className: 'btn btn--ghost btn--sm', onclick: () => copy(cfg.secret) },
+            CopyIcon(14),
+            'Copy',
+          ),
+        ),
+      ),
+    ),
+    field(
+      'Events',
+      div(
+        { className: 'webhook-field__value', style: { fontFamily: 'inherit' } },
+        div(
+          { className: 'webhook-events' },
+          ...cfg.events.map((e) =>
+            span({ className: 'webhook-events__pill' }, e),
+          ),
+        ),
+      ),
+    ),
+    field(
+      'Branch filter',
+      div(
+        { className: 'webhook-field__value' },
+        span({ className: 'webhook-field__text' }, cfg.branch),
+      ),
+    ),
+  ];
+}
+
+function field(label: string, value: VNode): VNode {
+  return div(
+    { className: 'webhook-field' },
+    div({ className: 'webhook-field__label' }, label),
+    value,
+  );
+}
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+function WebhookIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }),
+    svgPath({ d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }),
+  );
+}
+
+function CopyIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgRect({ x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }),
+    svgPath({ d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }),
   );
 }

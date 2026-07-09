@@ -1,5 +1,6 @@
-import { div, nav, a, h2 } from '@elitjs/el';
+import { div, nav, h2 } from '@elitjs/el';
 import { reactive } from '@elitjs/state';
+import { routerLink } from '@elitjs/router';
 import type { VNode } from '@elitjs/core';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
@@ -77,15 +78,19 @@ export function ProjectShell(
           { className: 'project-sidebar__nav' },
           ...SECTIONS.map((sec) => {
             const target = sec.key === 'overview' ? base : `${base}/${sec.key}`;
-            // Compare against the actual URL path so highlighting tracks
-            // even programmatic navigation (back button, manual hash edit).
-            const isActive = route.path === target;
-            return a(
+            // Elit's router strips the leading slash from route.path on init
+            // (getCurrentPath does pathname.replace(base, '') with base='/'),
+            // so a strict route.path === target check never matches and no
+            // tab highlights. Normalise both sides before comparing.
+            const norm = (p: string) => p.replace(/^\/+/, '');
+            const isActive = norm(route.path) === norm(target);
+            return routerLink(
+              router,
               {
+                to: target,
                 className: `project-sidebar__link${
                   isActive ? ' project-sidebar__link--active' : ''
                 }`,
-                href: `${target}`,
               },
               sec.label
             );

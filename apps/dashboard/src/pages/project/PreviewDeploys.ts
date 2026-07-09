@@ -1,8 +1,9 @@
-import { div, h2, p, button, input } from '@elitjs/el';
+import { div, p, button, input, span, svgSvg, svgPath, svgCircle, svgLine } from '@elitjs/el';
 import { reactive, createState } from '@elitjs/state';
 import type { VNode } from '@elitjs/core';
 import type { VcsTokenStatus } from '@web-deploy/shared-types';
 import { api } from '../../api/client.ts';
+import { PageHeader, Section } from '../../components/ProjectSection.ts';
 
 type PreviewState =
   | { kind: 'loading' }
@@ -14,8 +15,9 @@ type PreviewState =
  * statuses back to GitHub/GitLab when a preview deployment runs. Provider is
  * fixed per project; scope hint varies (repo vs api).
  *
- * Lifted from ProjectDetail.ts lines 726–750 (preview section),
- * 332–374 (save/clear handlers), and 874–922 (vcsTokenCard).
+ * Redesign: PageHeader + a read-only "How previews work" section that orients
+ * the user (preview deploy flow is non-obvious) + a VCS token section.
+ * Behavior unchanged — same API calls, same state shape.
  */
 export function PreviewDeploysPage(props: { projectId: string }): VNode {
   const { projectId } = props;
@@ -86,77 +88,116 @@ export function PreviewDeploysPage(props: { projectId: string }): VNode {
       if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
       if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
       const providerLabel = s.status.provider === 'github' ? 'GitHub' : 'GitLab';
+      const scopeHint =
+        s.status.provider === 'github'
+          ? 'Requires a classic PAT with `repo` scope, or fine-grained with "Commit statuses: read & write" on the repo.'
+          : 'Requires a PAT with `api` scope.';
       return div(
-        div(
-          { className: 'page__header page__header--compact' },
-          h2({ className: 'detail__heading' }, 'Preview Deployments')
-        ),
-        p(
-          { className: 'muted' },
-          s.status.provider === 'github'
-            ? 'Opening a PR triggers a preview deployment at pr-<num>.<host>. Commit status reports back to GitHub using a personal access token (repo scope).'
-            : 'Opening a MR triggers a preview deployment at pr-<num>.<host>. Commit status reports back to GitLab using a personal access token (api scope).'
-        ),
-        vcsTokenCard(s.status, providerLabel),
+        PageHeader({
+          icon: BranchIcon(18),
+          title: 'Preview Deploys',
+          subtitle: `Per-PR preview URLs + commit status reports back to ${providerLabel}.`,
+        }),
         reactive(message, (msg) =>
           msg
             ? p(
                 { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
-                msg.text
+                msg.text,
               )
-            : div()
-        )
-      );
-    })
-  );
-
-  function vcsTokenCard(status: VcsTokenStatus, providerLabel: string): VNode {
-    const scopeHint =
-      status.provider === 'github'
-        ? 'Requires a classic PAT with `repo` scope, or fine-grained with "Commit statuses: read & write" on the repo.'
-        : 'Requires a PAT with `api` scope.';
-    return div(
-      { className: 'vcs-token' },
-      div(
-        { className: 'vcs-token__row' },
-        div(
-          { className: `vcs-token__status${status.configured ? ' vcs-token__status--ok' : ''}` },
-          status.configured
-            ? `✓ ${providerLabel} PAT configured`
-            : `${providerLabel} PAT not set — commit-status reports are disabled.`
+            : null,
         ),
-        status.configured
-          ? button(
-              { className: 'btn envvar__remove', onclick: onClear },
-              'Remove token'
-            )
-          : null
-      ),
-      reactive(busy, (b) =>
-        div(
-          { className: 'vcs-token__row' },
-          reactive(draft, (val) =>
-            input({
-              className: 'vcs-token__input',
-              type: 'password',
-              value: val,
-              placeholder: b ? 'Saving…' : `Paste ${providerLabel} PAT`,
-              oninput: (e: Event) => {
-                draft.value = (e.target as HTMLInputElement).value;
-              },
-            })
+        Section(
+          {
+            title: 'How previews work',
+            subtitle: 'Every push to an open PR / MR triggers an isolated preview deployment.',
+          },
+          div(
+            { className: 'info-list' },
+            div('1. You open a PR against the project\'s tracked branch.'),
+            div('2. The control plane builds a preview at pr-<num>.<host>.'),
+            div('3. A commit-status comment is posted back to the PR using the PAT below.'),
+            div('4. Closing the PR tears down the preview deployment.'),
           ),
-          button(
-            {
-              className: 'btn btn--primary',
-              onclick: onSave,
-              disabled: b,
-            },
-            b ? 'Saving…' : 'Save token'
-          )
-        )
-      ),
-      p({ className: 'muted' }, scopeHint)
-    );
-  }
+        ),
+        Section(
+          {
+            title: 'VCS token',
+            subtitle: `Stored ${providerLabel} PAT used to post commit-status comments.`,
+          },
+          div(
+            { className: 'token-card' },
+            div(
+              { className: 'token-card__row' },
+              s.status.configured
+                ? span(
+                    { className: 'domain__status domain__status--verified' },
+                    `${providerLabel} PAT configured`,
+                  )
+                : span(
+                    { className: 'domain__status domain__status--pending' },
+                    `${providerLabel} PAT not set`,
+                  ),
+            ),
+            div(
+              { className: 'token-card__row' },
+              reactive(draft, (val) =>
+                input({
+                  className: 'token-card__input form__input',
+                  type: 'password',
+                  value: val,
+                  placeholder: `Paste ${providerLabel} PAT`,
+                  oninput: (e: Event) => {
+                    draft.value = (e.target as HTMLInputElement).value;
+                  },
+                }),
+              ),
+              reactive(busy, (b) =>
+                button(
+                  {
+                    className: 'btn btn--primary',
+                    onclick: onSave,
+                    disabled: b,
+                  },
+                  b ? 'Saving…' : 'Save token',
+                ),
+              ),
+              s.status.configured
+                ? button(
+                    {
+                      className: 'btn btn--ghost',
+                      onclick: onClear,
+                      disabled: busy.value,
+                    },
+                    'Remove token',
+                  )
+                : null,
+            ),
+            p({ className: 'token-card__hint' }, scopeHint),
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+function BranchIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgLine({ x1: 6, y1: 3, x2: 6, y2: 15 }),
+    svgCircle({ cx: 18, cy: 6, r: 3 }),
+    svgCircle({ cx: 6, cy: 18, r: 3 }),
+    svgPath({ d: 'M18 9a9 9 0 0 1-9 9' }),
+  );
 }

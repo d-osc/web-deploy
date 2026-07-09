@@ -23,6 +23,9 @@ import type {
   PatListResponse,
   PatCreateResponse,
   PatCreateRequest,
+  PatUpdateRequest,
+  PatUpdateResponse,
+  PatRegenerateResponse,
   ProjectMember,
   ProjectMemberListResponse,
   ProjectMemberInviteRequest,
@@ -159,6 +162,19 @@ export const api = {
     }),
   revokePat: (id: string) =>
     apiFetch<{ ok: true }>(`/api/me/tokens/${id}`, { method: 'DELETE' }),
+  // PATCH metadata (name and/or scopes). Raw token value is preserved.
+  updatePat: (id: string, req: PatUpdateRequest) =>
+    apiFetch<PatUpdateResponse>(`/api/me/tokens/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(req),
+    }),
+  // Rotate the raw token. Previous raw value is invalidated immediately;
+  // response.tokenValue is the new raw token shown once via the created
+  // banner UI (same component as the create flow).
+  regeneratePat: (id: string) =>
+    apiFetch<PatRegenerateResponse>(`/api/me/tokens/${id}/regenerate`, {
+      method: 'POST',
+    }),
   // ─── Invitations ─────────────────────────────────────────────────────────
   listInvitations: async (): Promise<Invitation[]> => {
     const r = await apiFetch<InvitationListResponse>('/api/me/invitations');

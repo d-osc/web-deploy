@@ -5906,5 +5906,177 @@ export const events = [
       "label": "idevcoder.com"
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "b92ba2cf-0547-48ed-93eb-6075c9bbfd4e",
+    "timestamp": "2026-07-09T12:31:43.611Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "b1973caf-a46c-4924-9dff-8a4cd83cff45",
+    "metadata": {
+      "name": "test",
+      "prefix": "hZ10s2Zg",
+      "scopes": [
+        "read"
+      ]
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "03cb629b-fa83-43cb-964d-1a1be325be95",
+    "timestamp": "2026-07-09T12:40:59.388Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.create",
+    "targetResourceId": "4fc1d010-bda0-4bd3-b4f6-8b385e425dbe",
+    "metadata": {
+      "name": "test2",
+      "prefix": "-jvstmUY",
+      "scopes": [
+        "read",
+        "deploy",
+        "write",
+        "admin"
+      ]
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "7d299521-01b4-45ee-8f02-d78329bcd097",
+    "timestamp": "2026-07-09T12:48:12.921Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "pat.revoke",
+    "targetResourceId": "4fc1d010-bda0-4bd3-b4f6-8b385e425dbe",
+    "metadata": {
+      "name": "test2",
+      "prefix": "-jvstmUY"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "766ef83e-8f9a-4de7-8e70-92a6f9e67c9d",
+    "timestamp": "2026-07-09T14:49:58.042Z",
+    "actorUserId": "df1d9347-79b5-4b34-b5b1-79de3d19fcd8",
+    "actorUsername": "nattbl49",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "6d368c0a-3530-427a-8da8-048c861b4465",
+    "timestamp": "2026-07-09T14:50:27.248Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "55607b71-3f2c-41af-a29a-f79f2c688e2e",
+    "timestamp": "2026-07-09T14:50:45.105Z",
+    "actorUserId": "df1d9347-79b5-4b34-b5b1-79de3d19fcd8",
+    "actorUsername": "nattbl49",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3562b625-4802-4d6c-8dda-53375d2cd449",
+    "timestamp": "2026-07-09T15:08:48.401Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3d7f482c-2b4a-43e6-ab4a-5f28e1affbfb",
+    "timestamp": "2026-07-09T15:15:46.246Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "df199db8-a326-4201-aa37-082b0bead155",
+    "timestamp": "2026-07-09T15:19:57.522Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "d441e35d-3ba8-4759-a51c-d2b08e170cf3",
+    "timestamp": "2026-07-09T16:45:45.216Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "65c3615c-cb4f-46fc-bc6a-c6aa0bcc6446",
+    "timestamp": "2026-07-09T19:29:42.876Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a882a35d-84cb-48e7-aa4a-741164f19f14",
+    "timestamp": "2026-07-09T19:29:56.089Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "0fd407e1-7a2e-475c-a864-4f92ccc44a92",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto",
+      "scriptsCount": 3,
+      "startScript": "start",
+      "buildScript": "",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9aa1fc36-b2b6-44c3-83fa-aae137889fc7",
+    "timestamp": "2026-07-09T19:30:16.080Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.delete",
+    "projectId": "0fd407e1-7a2e-475c-a864-4f92ccc44a92",
+    "metadata": {
+      "name": "devOS",
+      "deploymentsRemoved": 0,
+      "k8sTornDown": 0,
+      "jobsDeleted": 0,
+      "harborRepoDeleted": true
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];

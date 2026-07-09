@@ -152,6 +152,63 @@ export async function revokePat(
   return true;
 }
 
+/**
+ * Update a PAT's metadata (name + scopes). Only touches the fields supplied
+ * in the patch; absent fields keep their current value. The raw token value
+ * and its hash are NOT changed — callers wanting a fresh raw value use
+ * `regeneratePat` instead. Returns the updated public projection, or null
+ * when no row matched (wrong id or not owned by the caller).
+ */
+export async function updatePat(
+  id: string,
+  userId: string,
+  patch: { name?: string; scopes?: PatScope[] }
+): Promise<PersonalAccessToken | null> {
+  const all = await readAll();
+  const idx = all.findIndex((p) => p.id === id && p.userId === userId);
+  if (idx === -1) return null;
+  const existing = all[idx]!;
+  const next: StoredPat = { ...existing };
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    if (trimmed) next.name = trimmed;
+  }
+  if (patch.scopes !== undefined) {
+    next.scopes = normalizeScopes(patch.scopes);
+  }
+  all[idx] = next;
+  await writeAll(all);
+  return toPublic(next);
+}
+
+/**
+ * Rotate the raw token value for an existing PAT. Generates a fresh 32-byte
+ * raw token, updates both `tokenHash` and `prefix`, and returns the new raw
+ * value alongside the updated public projection. The previous raw token is
+ * invalidated immediately — any CLI or script still using it will fail auth
+ * on the next request. Id/name/scopes/expiry are preserved.
+ *
+ * Returns null when no row matched (wrong id or not owned by caller).
+ */
+export async function regeneratePat(
+  id: string,
+  userId: string
+): Promise<{ stored: PersonalAccessToken; rawToken: string } | null> {
+  const all = await readAll();
+  const idx = all.findIndex((p) => p.id === id && p.userId === userId);
+  if (idx === -1) return null;
+  const existing = all[idx]!;
+  const rawToken = generateRawToken();
+  const next: StoredPat = {
+    ...existing,
+    tokenHash: hashToken(rawToken),
+    prefix: rawToken.slice(PAT_PREFIX.length, PAT_PREFIX.length + 8),
+  };
+  all[idx] = next;
+  await writeAll(all);
+  return { stored: toPublic(next), rawToken };
+}
+
 async function touchLastUsed(id: string): Promise<void> {
   const all = await readAll();
   const idx = all.findIndex((p) => p.id === id);

@@ -1,10 +1,12 @@
-import { div, h1, p, form, input, button, label, select, option, span } from '@elitjs/el';
+import { div, p, form, input, button, label, select, option, span, svgSvg, svgPath, svgLine } from '@elitjs/el';
 import { createState, reactive, bindValue, computed } from '@elitjs/state';
+import type { VNode } from '@elitjs/core';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
 import { GitHubRepoPicker } from '../components/GitHubRepoPicker.ts';
 import { GitLabRepoPicker } from '../components/GitLabRepoPicker.ts';
 import { BitbucketRepoPicker } from '../components/BitbucketRepoPicker.ts';
+import { PageHeader, Section } from '../components/ProjectSection.ts';
 import { inspectZip, detectEngine, detectFramework, detectEngineVersion, parsePythonDeps, parseGoDeps, parseJavaDeps, parseRubyDeps, parseElixirDeps, parseCsharpDeps } from '../utils/zip-inspect.ts';
 import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, type Engine, type Framework, type GitHubRepo, type GitLabRepo, type BitbucketRepo, type GitInspectionResult } from '@web-deploy/shared-types';
 
@@ -1173,11 +1175,18 @@ export function ProjectCreatePage() {
 
   return div(
     { className: 'container container--narrow' },
-    div(
-      { className: 'page__header' },
-      h1({ className: 'page__title' }, 'New project'),
-      button({ className: 'btn', onclick: () => router.push('/projects') }, 'Back')
-    ),
+    PageHeader({
+      icon: PlusIcon(18),
+      title: 'New project',
+      subtitle:
+        'Upload a zip, clone a public git URL, or import from your connected GitHub / GitLab / Bitbucket.',
+      actions: [
+        button(
+          { className: 'btn', onclick: () => router.push('/projects') },
+          'Back'
+        ),
+      ],
+    }),
     div(
       { className: 'create-tabs' },
       reactive(tab, (t) =>
@@ -1227,10 +1236,14 @@ export function ProjectCreatePage() {
     ),
     reactive(tab, (t) => {
       if (t === 'github') {
-        return div(
+        return Section(
+          {
+            title: 'Import from GitHub',
+            subtitle: 'Pick a repo from your GitHub account.',
+          },
           p(
             { className: 'muted' },
-            'Pick a repo from your GitHub account. We will create the project with sensible defaults — you can rename it before creating.'
+            'We will create the project with sensible defaults — you can rename it before creating.'
           ),
           // Trigger row: shows the currently-picked repo's full name (when
           // any) plus a button to open the picker dialog. Label swaps to
@@ -1325,12 +1338,14 @@ export function ProjectCreatePage() {
         );
       }
       if (t === 'clone') {
-        // git-clone tab — stable div root for the same reactive()-lock reason
-        // as the github/manual tabs.
-        return div(
+        return Section(
+          {
+            title: 'Git clone',
+            subtitle: 'Paste any public git URL — we shallow-clone on the build server at deploy time.',
+          },
           p(
             { className: 'muted' },
-            'Paste any public git URL. We will clone it on the build server at deploy time (no OAuth, no token). Private repos are not supported yet — use Manual upload or Import from GitHub for those.'
+            'No OAuth, no token. Private repos are not supported yet — use Manual upload or Import from GitHub for those.'
           ),
           renderCloneForm({
             name,
@@ -1368,10 +1383,14 @@ export function ProjectCreatePage() {
         // Mirror of the github tab — same trigger-row + mount-on-open dialog
         // + reactive form reveal pattern. Only the picker component, dialog
         // state, and submit handler differ (gitlab variants of each).
-        return div(
+        return Section(
+          {
+            title: 'Import from GitLab',
+            subtitle: 'Pick a project from your GitLab account.',
+          },
           p(
             { className: 'muted' },
-            'Pick a project from your GitLab account. We will create the project with sensible defaults — you can rename it before creating.'
+            'We will create the project with sensible defaults — you can rename it before creating.'
           ),
           div(
             { className: 'repo-picker__trigger-row' },
@@ -1455,10 +1474,14 @@ export function ProjectCreatePage() {
         // Mirror of the gitlab tab — same trigger-row + mount-on-open dialog
         // + reactive form reveal pattern. Only the picker component, dialog
         // state, and submit handler differ (bitbucket variants of each).
-        return div(
+        return Section(
+          {
+            title: 'Import from Bitbucket',
+            subtitle: 'Pick a repository from your Bitbucket account.',
+          },
           p(
             { className: 'muted' },
-            'Pick a repository from your Bitbucket account. We will create the project with sensible defaults — you can rename it before creating.'
+            'We will create the project with sensible defaults — you can rename it before creating.'
           ),
           div(
             { className: 'repo-picker__trigger-row' },
@@ -1538,14 +1561,18 @@ export function ProjectCreatePage() {
           )
         );
       }
-      // Manual tab — wrapped in a stable div for the same reason as above:
-      // the outer reactive(tab) locks its root tag from the initial 'manual'
-      // render (a div). Returning form() directly here would attach the
-      // form's submit handler to that locked div.
-      return div(
+      // Manual tab — wrapped in a Section for visual consistency with the
+      // other tabs. The outer reactive(tab) still locks its root tag from
+      // the initial 'manual' render (Section returns a div), so the same
+      // stable-root rule applies as the previous bare-div version.
+      return Section(
+        {
+          title: 'Upload zip',
+          subtitle: 'We peek at package.json to pre-fill the project name + engine — feel free to override.',
+        },
         p(
           { className: 'muted' },
-          'Upload a zip of your project. We peek at package.json to pre-fill the project name + engine — feel free to override. Build + start commands are read from package.json (node/bun) or deno.json (deno) — make sure your project has a `start` script (and ideally `build`). Re-uploading later triggers a fresh deployment.'
+          'Build + start commands are read from package.json (node/bun) or deno.json (deno) — make sure your project has a `start` script (and ideally `build`). Re-uploading later triggers a fresh deployment.'
         ),
         renderManualForm({
           name,
@@ -1574,6 +1601,31 @@ export function ProjectCreatePage() {
         })
       );
     })
+  );
+}
+
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+/**
+ * Plus-in-a-circle icon for the New project page. Conveys "create / add"
+ * without leaning on a literal rocket/cloud metaphor that would conflict
+ * with the deployment-themed iconography used elsewhere.
+ */
+function PlusIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgLine({ x1: 12, y1: 5, x2: 12, y2: 19 }),
+    svgLine({ x1: 5, y1: 12, x2: 19, y2: 12 }),
   );
 }
 

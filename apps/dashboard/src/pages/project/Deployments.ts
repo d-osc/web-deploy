@@ -1,8 +1,12 @@
-import { div, h2, p, button, a, code, span } from '@elitjs/el';
+import { div, p, button, a, span, code, svgSvg, svgPath } from '@elitjs/el';
 import { reactive, createState } from '@elitjs/state';
+import { routerLink } from '@elitjs/router';
 import type { VNode } from '@elitjs/core';
 import type { Deployment, DeploymentStatus } from '@web-deploy/shared-types';
+import { router } from '../../router.ts';
 import { api } from '../../api/client.ts';
+import { timeAgo } from '../../utils/time.ts';
+import { PageHeader, Section } from '../../components/ProjectSection.ts';
 
 type DeploymentsState =
   | { kind: 'loading' }
@@ -17,15 +21,14 @@ const ACTIVE_STATUSES: ReadonlySet<DeploymentStatus> = new Set([
 
 /**
  * Deployments tab — Deploy button + history list. Auto-polls every 4s while
- * any deployment is queued/building/deploying, stops when all settle.
+ * any deployment is queued/building/deploying.
  *
- * Cancel/Retry/Rollback all surface errors via window.alert (no inline status
- * banner because they're per-deployment and rarely used); Deploy surfaces
- * inline since it's the primary action. Each row links to the logs view at
- * /deployments/:id/logs.
+ * Redesign: reuses the `.project-dep-list` / `.project-dep-row` patterns
+ * established by Overview's "Recent deployments" section. Each row is a
+ * single-line clickable item with status dot, commit message, sha, time,
+ * and contextual action buttons (Cancel / Retry / Rollback / Delete).
  *
- * Lifted from ProjectDetail.ts lines 774–797 (deployments section),
- * 158–214 (polling + handlers), and 1096–1220 (deploymentCard + helpers).
+ * All polling + handlers preserved verbatim.
  */
 export function DeploymentsPage(props: { projectId: string }): VNode {
   const { projectId } = props;
@@ -67,7 +70,7 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
   async function onRollback(depId: string) {
     if (
       !window.confirm(
-        'Rollback to this deployment? A new deployment will be created using the same image, with no rebuild.'
+        'Rollback to this deployment? A new deployment will be created using the same image, with no rebuild.',
       )
     )
       return;
@@ -82,7 +85,7 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
   async function onCancel(depId: string) {
     if (
       !window.confirm(
-        'Cancel this deployment? Its build job and any partial k8s resources will be torn down.'
+        'Cancel this deployment? Its build job and any partial k8s resources will be torn down.',
       )
     )
       return;
@@ -97,7 +100,7 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
   async function onRetry(depId: string) {
     if (
       !window.confirm(
-        'Retry this deployment? A new deployment will be created from the same source.'
+        'Retry this deployment? A new deployment will be created from the same source.',
       )
     )
       return;
@@ -110,9 +113,6 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
   }
 
   async function onDelete(depId: string, status: DeploymentStatus) {
-    // Stronger confirmation for ready deploys — they may be the currently
-    // active one, and deleting it drops the project-stable URL to 503 until
-    // a new deploy or rollback. Inflight/failed deploys are safer to remove.
     const msg =
       status === 'ready'
         ? 'Permanently delete this deployment?\n\n' +
@@ -136,153 +136,216 @@ export function DeploymentsPage(props: { projectId: string }): VNode {
     reactive(state, (s) => {
       if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
       if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
+      const count = s.deployments.length;
       return div(
-        div(
-          { className: 'page__header page__header--compact' },
-          h2({ className: 'detail__heading' }, 'Deployments'),
-          button({ className: 'btn btn--primary', onclick: onDeploy }, 'Deploy')
-        ),
-        s.deployments.length === 0
-          ? p({ className: 'muted' }, 'No deployments yet. Click Deploy to start.')
-          : div(
-              { className: 'deployment-list' },
-              ...s.deployments.map((d) =>
-                deploymentCard(
-                  d,
-                  () => onRollback(d.id),
-                  () => onCancel(d.id),
-                  () => onRetry(d.id),
-                  () => onDelete(d.id, d.status)
-                )
-              )
+        PageHeader({
+          icon: RocketIcon(18),
+          title: 'Deployments',
+          subtitle: `${count} deployment${count === 1 ? '' : 's'} · auto-refreshes while builds run`,
+          actions: [
+            button(
+              { className: 'btn btn--primary', onclick: onDeploy },
+              RocketIcon(14),
+              'Deploy',
+            ),
+          ],
+        }),
+        count === 0
+          ? Section(
+              { title: 'Recent' },
+              div(
+                {
+                  className: 'projects__empty',
+                  style: { padding: '40px 20px', marginBottom: '0' },
+                },
+                div(
+                  { className: 'muted', style: { fontSize: '14px' } },
+                  'No deployments yet.',
+                ),
+                button(
+                  { className: 'btn btn--primary', onclick: onDeploy },
+                  'Deploy now →',
+                ),
+              ),
             )
+          : Section(
+              {
+                title: 'Recent',
+                subtitle: `${count} total. Click any row to open its build log.`,
+              },
+              div(
+                { className: 'project-dep-list' },
+                ...s.deployments.map((d) =>
+                  DeploymentRow({
+                    deployment: d,
+                    projectId,
+                    onRollback: () => onRollback(d.id),
+                    onCancel: () => onCancel(d.id),
+                    onRetry: () => onRetry(d.id),
+                    onDelete: () => onDelete(d.id, d.status),
+                  }),
+                ),
+              ),
+            ),
       );
-    })
+    }),
   );
 }
 
-function deploymentCard(
-  d: Deployment,
-  onRollback: () => void,
-  onCancel: () => void,
-  onRetry: () => void,
-  onDelete: () => void
-): VNode {
+function DeploymentRow(props: {
+  deployment: Deployment;
+  projectId: string;
+  onRollback: () => void;
+  onCancel: () => void;
+  onRetry: () => void;
+  onDelete: () => void;
+}): VNode {
+  const { deployment: d, projectId, onRollback, onCancel, onRetry, onDelete } = props;
   const isPreview = d.kind === 'preview';
-  const cardClass = `deployment-card${isPreview ? ' deployment-card--preview' : ''}`;
-  const metaSuffix = d.autoRollbackFrom
-    ? ` · auto-rollback from ${d.autoRollbackFrom.slice(0, 8)}`
-    : d.rolledBackFrom
-      ? ' · rollback'
-      : d.status === 'destroyed'
-        ? ' · destroyed'
-        : '';
-  const durationLabel = formatDuration(d);
-  const metaText = isPreview
-    ? `PR #${d.prNumber} · ${d.framework} · ${new Date(d.createdAt).toLocaleString()}${metaSuffix}${durationLabel}`
-    : `${d.framework} · ${new Date(d.createdAt).toLocaleString()}${metaSuffix}${durationLabel}`;
   const inflight = ACTIVE_STATUSES.has(d.status);
-  return div(
-    { className: cardClass },
+  const dotColor =
+    d.status === 'ready' ? 'var(--success)'
+    : d.status === 'failed' ? 'var(--danger)'
+    : d.status === 'destroyed' ? 'var(--text-subtle)'
+    : 'var(--warning)';
+
+  const hasGitCommit =
+    !!d.source.commitMessage ||
+    (!!d.source.sha && !d.source.sha.startsWith('zip-') && d.source.sha !== 'HEAD');
+
+  const message = isPreview && d.prTitle
+    ? truncate(d.prTitle, 60)
+    : d.source.commitMessage
+      ? truncate(d.source.commitMessage, 80)
+      : isPreview
+        ? `PR #${d.prNumber}`
+        : d.framework;
+
+  return routerLink(
+    router,
+    {
+      className: 'project-dep-row',
+      to: `/projects/${projectId}/deployments/${d.id}/logs`,
+      style: { '--dot-color': dotColor } as unknown as Record<string, string>,
+    },
+    inflight
+      ? span({ className: 'project-dep-row__spinner' })
+      : span({ className: 'project-dep-row__dot' }),
+    isPreview
+      ? span(
+          {
+            className: 'project-dep-row__sha',
+            style: { background: 'var(--accent-soft)', color: 'var(--accent)', border: 'none' },
+          },
+          `PR #${d.prNumber}`,
+        )
+      : null,
+    span({ className: 'project-dep-row__msg' }, message),
+    hasGitCommit
+      ? code({ className: 'project-dep-row__sha' }, d.source.sha.slice(0, 7))
+      : null,
+    span({ className: 'project-dep-row__time' }, timeAgo(d.createdAt)),
     div(
-      { className: 'deployment-card__row' },
-      statusBadge(d.status),
-      isPreview
-        ? div({ className: 'deployment-card__pr-badge' }, `PR #${d.prNumber}`)
-        : null,
-      d.prTitle && isPreview
-        ? div({ className: 'deployment-card__meta' }, truncate(d.prTitle, 60))
-        : null,
-      div({ className: 'deployment-card__meta' }, metaText),
-      a(
-        { className: 'deployment-card__url', href: `/deployments/${d.id}/logs` },
-        'View Logs'
-      ),
+      { className: 'project-dep-row__actions', style: { display: 'flex', gap: '4px', flexShrink: '0' } },
       inflight
-        ? button({ className: 'btn envvar__remove', onclick: onCancel }, 'Cancel')
+        ? button(
+            {
+              className: 'btn btn--ghost btn--sm',
+              onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); onCancel(); },
+              title: 'Cancel this deployment',
+            },
+            'Cancel',
+          )
         : null,
       d.status === 'failed'
-        ? button({ className: 'btn', onclick: onRetry }, 'Retry')
+        ? button(
+            {
+              className: 'btn btn--ghost btn--sm',
+              onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); onRetry(); },
+              title: 'Retry from the same source',
+            },
+            'Retry',
+          )
         : null,
       d.status === 'ready' && !isPreview
-        ? button({ className: 'btn', onclick: onRollback }, 'Rollback to this')
+        ? button(
+            {
+              className: 'btn btn--ghost btn--sm',
+              onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); onRollback(); },
+              title: 'Rollback to this deployment',
+            },
+            'Rollback',
+          )
         : null,
-      // Permanently remove this deployment + its k8s workloads + image tag.
-      // Visible on every row (any status) because we treat this as the
-      // history-prune action; the confirm dialog warns extra-loudly when
-      // the deploy is currently 'ready' (it might be the active stable URL).
+      d.url && d.status === 'ready'
+        ? a(
+            {
+              className: 'btn btn--ghost btn--sm',
+              href: d.url,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              onclick: (e: Event) => e.stopPropagation(),
+              title: 'Open deployment',
+            },
+            'Visit',
+          )
+        : null,
       button(
-        { className: 'btn envvar__remove', onclick: onDelete, title: 'Permanently delete this deployment' },
-        'Delete'
-      )
-    ),
-    d.prUrl && isPreview
-      ? a(
-          { className: 'deployment-card__url', href: d.prUrl, target: '_blank' },
-          d.prUrl
-        )
-      : null,
-    d.imageTag ? div({ className: 'deployment-card__image' }, d.imageTag) : null,
-    d.url
-      ? a(
-          {
-            className: 'deployment-card__url',
-            href: d.url,
-            target: '_blank',
-            // Show a hint when the pod isn't ready yet — the URL
-            // resolves to the ingress but the app behind it may 503
-            // until status flips to 'ready'.
-            title:
-              d.status === 'ready'
-                ? 'Open deployment'
-                : 'URL is live but pod may still be starting — status: ' +
-                  d.status,
+        {
+          className: 'btn btn--ghost btn--sm',
+          onclick: (e: Event) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onDelete();
           },
-          d.url
-        )
-      : null,
-    // ─── Commit info (git deploys only) ─────────────────────────────────
-    // Show short sha + commit message + author when available. Zip deploys
-    // have source.sha='zip-<ts>' and no commitMessage; manual/legacy deploys
-    // also have undefined commitMessage. Hidden for those rows.
-    d.source.commitMessage || (d.source.sha && !d.source.sha.startsWith('zip-') && d.source.sha !== 'HEAD')
-      ? div(
-          { className: 'deployment-card__commit' },
-          code({ className: 'deployment-card__sha' }, d.source.sha.slice(0, 7)),
-          d.source.commitMessage
-            ? span({ className: 'deployment-card__commit-msg' }, truncate(d.source.commitMessage, 80))
-            : null,
-          d.source.commitAuthor
-            ? span({ className: 'deployment-card__commit-author muted' }, ` · ${d.source.commitAuthor}`)
-            : null
-        )
-      : null,
-    d.errorMessage ? div({ className: 'deployment-card__error' }, d.errorMessage) : null
+          title: 'Permanently delete this deployment',
+        },
+        TrashIcon(14),
+      ),
+    ),
   );
-}
-
-function statusBadge(status: DeploymentStatus): VNode {
-  return div({ className: `status status--${status}` }, status);
 }
 
 function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
-function formatDuration(d: Deployment): string {
-  if (d.status === 'queued') return '';
-  const endMs = d.finishedAt ? new Date(d.finishedAt).getTime() : Date.now();
-  const startMs = new Date(d.createdAt).getTime();
-  let ms = endMs - startMs;
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  ms = Math.round(ms / 1000) * 1000;
-  const totalSec = Math.floor(ms / 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const sec = totalSec % 60;
-  let label: string;
-  if (h > 0) label = `${h}h ${m}m`;
-  else if (m > 0) label = `${m}m ${sec}s`;
-  else label = `${sec}s`;
-  return ` · ${d.finishedAt ? label : `${label} so far`}`;
+// ─── Inline icons ────────────────────────────────────────────────────────
+
+function RocketIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z' }),
+    svgPath({ d: 'M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z' }),
+    svgPath({ d: 'M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0' }),
+    svgPath({ d: 'M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5' }),
+  );
+}
+
+function TrashIcon(size: number): VNode {
+  return svgSvg(
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true',
+    },
+    svgPath({ d: 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }),
+    svgPath({ d: 'M10 11v6M14 11v6' }),
+  );
 }
