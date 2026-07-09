@@ -1,6 +1,6 @@
-import { div, h1, p, a, ul, li } from 'elit/el';
-import { reactive } from 'elit/state';
-import { routerLink } from 'elit/router';
+import { div, h1, p, a, ul, li } from '@elitjs/el';
+import { reactive } from '@elitjs/state';
+import { routerLink } from '@elitjs/router';
 import { router } from '../router.ts';
 import { authState } from '../state/auth.ts';
 

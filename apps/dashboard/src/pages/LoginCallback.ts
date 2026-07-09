@@ -1,6 +1,6 @@
-import { div, p } from 'elit/el';
-import { createState, reactive } from 'elit/state';
-import type { RouteParams } from 'elit/router';
+import { div, p } from '@elitjs/el';
+import { createState, reactive } from '@elitjs/state';
+import type { RouteParams } from '@elitjs/router';
 import { router } from '../router.ts';
 import { setToken, setCurrentUser, clearToken } from '../state/auth.ts';
 import { api, ApiError } from '../api/client.ts';

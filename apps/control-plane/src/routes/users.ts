@@ -1,4 +1,4 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import type { ApiError, UserListResponse } from '@web-deploy/shared-types';
 import { requireAdmin, requirePatScope } from '../auth/authorize.ts';
 import {

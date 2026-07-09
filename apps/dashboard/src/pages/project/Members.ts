@@ -1,4 +1,4 @@
-import type { VNode } from 'elit';
+import type { VNode } from '@elitjs/core';
 import { ProjectMembers } from '../../components/ProjectMembers.ts';
 
 /**

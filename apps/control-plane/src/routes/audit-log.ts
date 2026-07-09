@@ -1,4 +1,4 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import type { AuditLogListResponse } from '@web-deploy/shared-types';
 import { listEvents, type ListFilter } from '../db/audit-log.ts';
 import { requireAuth, requirePatScope, visibleProjectIds } from '../auth/authorize.ts';

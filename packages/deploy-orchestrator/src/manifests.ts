@@ -192,11 +192,52 @@ export interface ProjectStableIngressInput {
   projectId: string;
   namespace: string;
   host: string;
+  /**
+   * Custom (user-owned) hostnames to also route to this project's stable
+   * Service. Each becomes another `rules[]` entry alongside the default
+   * project-stable host. Omitted on the first deploy (no custom domains
+   * attached yet); added/removed via `applyCustomDomainsToIngress` in
+   * index.ts when the user verifies or removes a custom domain.
+   *
+   * All hosts point at the same Service (`app-<projectId>-stable`) — nginx
+   * routes purely by Host header, so the same backend serves every hostname.
+   */
+  extraHosts?: string[];
+}
+
+/**
+ * Build a stable-Ingress rule entry for a single host. Shared between the
+ * default project-stable host and any extra custom-domain hosts so the
+ * shape stays identical across both paths.
+ */
+function buildStableRule(projectId: string, host: string) {
+  return {
+    host,
+    http: {
+      paths: [
+        {
+          path: '/',
+          pathType: 'Prefix' as const,
+          backend: {
+            service: { name: `app-${projectId}-stable`, port: { number: 80 } },
+          },
+        },
+      ],
+    },
+  };
 }
 
 export function createProjectStableIngressManifest(
   input: ProjectStableIngressInput
 ): V1Ingress {
+  const rules = [buildStableRule(input.projectId, input.host)];
+  for (const h of input.extraHosts ?? []) {
+    // Defensive: skip empty/duplicate hosts (caller shouldn't send them,
+    // but a stray empty string would produce an invalid rule).
+    if (h && !rules.some((r) => r.host === h)) {
+      rules.push(buildStableRule(input.projectId, h));
+    }
+  }
   return {
     apiVersion: 'networking.k8s.io/v1',
     kind: 'Ingress',
@@ -207,22 +248,7 @@ export function createProjectStableIngressManifest(
     },
     spec: {
       ingressClassName: 'nginx',
-      rules: [
-        {
-          host: input.host,
-          http: {
-            paths: [
-              {
-                path: '/',
-                pathType: 'Prefix' as const,
-                backend: {
-                  service: { name: `app-${input.projectId}-stable`, port: { number: 80 } },
-                },
-              },
-            ],
-          },
-        },
-      ],
+      rules,
     },
   } as V1Ingress;
 }

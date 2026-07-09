@@ -1,4 +1,4 @@
-import { createState } from 'elit/state';
+import { createState } from '@elitjs/state';
 import type { Project } from '@web-deploy/shared-types';
 
 /**

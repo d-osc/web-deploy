@@ -1,4 +1,4 @@
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 import type { Deployment } from '@web-deploy/shared-types';
 
 const db = new Database({ dir: './data/deployments', language: 'ts' });

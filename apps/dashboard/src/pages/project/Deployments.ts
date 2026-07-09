@@ -1,6 +1,6 @@
-import { div, h2, p, button, a, code, span } from 'elit/el';
-import { reactive, createState } from 'elit/state';
-import type { VNode } from 'elit';
+import { div, h2, p, button, a, code, span } from '@elitjs/el';
+import { reactive, createState } from '@elitjs/state';
+import type { VNode } from '@elitjs/core';
 import type { Deployment, DeploymentStatus } from '@web-deploy/shared-types';
 import { api } from '../../api/client.ts';
 

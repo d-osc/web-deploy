@@ -1,6 +1,7 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import { ENGINE_VERSIONS, type PublicConfigResponse } from '@web-deploy/shared-types';
 import { config, enabledOauthProviders } from '../config.ts';
+import { isPlatformDefaultConfigured } from '../cloudflare/platform-default.ts';
 import { SUPPORTED_ENGINES } from '../uploads/detect-engine.ts';
 import { SUPPORTED_FRAMEWORKS } from '../uploads/detect-framework.ts';
 
@@ -22,6 +23,15 @@ export function registerConfigRoutes(api: ServerRouter): void {
       // check, but the spread makes a shallow copy so callers can't mutate
       // the shared constant.
       supportedEngineVersions: { ...ENGINE_VERSIONS },
+      // M7.6: signal whether the operator has configured the platform-default
+      // CF account via .env so the dashboard Settings page knows whether to
+      // render the "Platform default: configured by operator" info card
+      // without an extra fetch to /api/me/cloudflare/platform-default.
+      platformDefaultCloudflare: isPlatformDefaultConfigured(),
+      // tunnelCnameTarget was removed in M7.5 — per-user CF Tunnels replaced
+      // the shared operator tunnel, so there's no single global CNAME target
+      // anymore. The dashboard now reads `cloudflare.selected.cnameTarget`
+      // from the project detail response.
     };
     ctx.res.json(response);
   });

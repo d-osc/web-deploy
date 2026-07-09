@@ -1,6 +1,6 @@
-import { div, main } from 'elit/el';
-import { render } from 'elit/dom';
-import { reactive } from 'elit/state';
+import { div, main } from '@elitjs/el';
+import { render } from '@elitjs/dom';
+import { reactive } from '@elitjs/state';
 import { injectStyles } from './styles/index.ts';
 import { Header } from './components/Header.ts';
 import { router, RouterView } from './router.ts';

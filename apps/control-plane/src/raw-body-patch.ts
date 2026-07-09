@@ -6,7 +6,7 @@
 // Loaded once via `import './raw-body-patch.ts'` in server.ts before any route
 // handlers run.
 
-import { ServerRouter } from 'elit/server';
+import { ServerRouter } from '@elitjs/server';
 
 type ParseBodyFn = (req: any) => Promise<any>;
 const proto = ServerRouter.prototype as unknown as {

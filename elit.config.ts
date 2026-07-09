@@ -1,4 +1,4 @@
-import { defineConfig } from 'elit/config';
+import { defineConfig } from '@elitjs/config';
 import { api } from './apps/control-plane/src/server.ts';
 import { logsStreamEndpoints } from './apps/control-plane/src/routes/logs-stream.ts';
 import { documentShell } from './apps/dashboard/src/document-shell.ts';

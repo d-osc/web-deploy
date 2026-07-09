@@ -16,6 +16,8 @@ import type {
   PublicConfigResponse,
   CurrentUserResponse,
   User,
+  CloudflareAccountSummary,
+  PlatformCloudflareStatus,
   UserListResponse,
   PersonalAccessToken,
   PatListResponse,
@@ -35,6 +37,9 @@ import type {
   BitbucketRepoListResponse,
   GitInspectionResult,
   Engine,
+  CustomDomainDiagnosis,
+  CustomDomainProbe,
+  CustomDomainReprobeResult,
 } from '@web-deploy/shared-types';
 import { clearToken, getToken } from '../state/auth.ts';
 
@@ -237,6 +242,112 @@ export const api = {
     }),
   deleteProject: (id: string) =>
     apiFetch<{ ok: true }>(`/api/projects/${id}`, { method: 'DELETE' }),
+  // ─── Custom domains ─────────────────────────────────────────────────────
+  // Three methods backed by /api/projects/:id/domains. Each returns the
+  // updated Project so the caller can refresh local state without an extra
+  // GET. hostname is URL-encoded for the verify + delete paths so domains
+  // with weird-but-valid chars (none in practice, but defensive) survive
+  // the trip.
+  addCustomDomain: (projectId: string, hostname: string) =>
+    apiFetch<Project>(`/api/projects/${projectId}/domains`, {
+      method: 'POST',
+      body: JSON.stringify({ hostname }),
+    }),
+  verifyCustomDomain: (projectId: string, hostname: string) =>
+    apiFetch<Project>(
+      `/api/projects/${projectId}/domains/${encodeURIComponent(hostname)}/verify`,
+      { method: 'POST' }
+    ),
+  removeCustomDomain: (projectId: string, hostname: string) =>
+    apiFetch<{ ok: true }>(
+      `/api/projects/${projectId}/domains/${encodeURIComponent(hostname)}`,
+      { method: 'DELETE' }
+    ),
+  /**
+   * Diagnose why a custom domain is stuck. Returns a snapshot of the three
+   * things that could be wrong — DNS, CF Tunnel rule, cloudflared connector
+   * Deployment. Read-only; no side effects.
+   */
+  diagnoseCustomDomain: (projectId: string, hostname: string) =>
+    apiFetch<CustomDomainDiagnosis>(
+      `/api/projects/${projectId}/domains/${encodeURIComponent(hostname)}/diagnose`
+    ),
+  /**
+   * Force-fix for CF Error 1033. Re-runs tunnel rule provisioning +
+   * restarts the cloudflared Deployment so the connector re-pulls its
+   * config. Returns what was done + what failed.
+   */
+  reprobeCustomDomain: (projectId: string, hostname: string) =>
+    apiFetch<CustomDomainReprobeResult>(
+      `/api/projects/${projectId}/domains/${encodeURIComponent(hostname)}/reprobe`,
+      { method: 'POST' }
+    ),
+  /**
+   * Active HTTP probe — the diagnostic to reach for when /diagnose says
+   * "everything looks right" but the user still sees HTTP 503. Performs two
+   * real HTTP requests (internal bypass-CF + external full-CF-path) and
+   * returns status codes + CF headers so the dashboard can pinpoint the
+   * failing layer (app vs CF cache vs tunnel misroute).
+   *
+   * Read-only at the platform layer; safe to call repeatedly. Causes real
+   * CF edge requests on the external probe (counts against zone rate limits).
+   */
+  probeCustomDomain: (projectId: string, hostname: string) =>
+    apiFetch<CustomDomainProbe>(
+      `/api/projects/${projectId}/domains/${encodeURIComponent(hostname)}/probe`,
+      { method: 'POST' }
+    ),
+  // ─── Per-user Cloudflare accounts (multi-account, M7.6) ─────────────────
+  // Backs the Settings → "Cloudflare accounts" card. The add + update +
+  // remove endpoints all require a `write` PAT scope server-side, so
+  // plain-JWT-only users can't mutate CF credentials (by design — credential
+  // mutations need a PAT). list + platform-default GET are read-only.
+  listCloudflareAccounts: () =>
+    apiFetch<CloudflareAccountSummary[]>('/api/me/cloudflare/accounts'),
+  addCloudflareAccount: (
+    apiToken: string,
+    label: string = '',
+    existingTunnel?: { tunnelId: string; tunnelSecret: string }
+  ) =>
+    apiFetch<CloudflareAccountSummary>('/api/me/cloudflare/accounts', {
+      method: 'POST',
+      body: JSON.stringify(
+        existingTunnel
+          ? { apiToken, label, ...existingTunnel }
+          : { apiToken, label }
+      ),
+    }),
+  updateCloudflareAccount: (
+    id: string,
+    patch: { label?: string; isDefault?: boolean }
+  ) =>
+    apiFetch<CloudflareAccountSummary>(`/api/me/cloudflare/accounts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  removeCloudflareAccount: (id: string) =>
+    apiFetch<void>(`/api/me/cloudflare/accounts/${id}`, { method: 'DELETE' }),
+  getPlatformDefaultCloudflare: () =>
+    apiFetch<PlatformCloudflareStatus | null>('/api/me/cloudflare/platform-default'),
+  /**
+   * Rotate a CF Tunnel's connector secret via PATCH on CF's API. Used by
+   * the "I lost my tunnel secret" flow in the adopt-tunnel form — the user
+   * pastes their API token + Tunnel ID, we hit CF to mint a new 32-byte
+   * secret server-side, return it to paste into the Secret field.
+   *
+   * Destructive: any cloudflared connector currently using this tunnel
+   * will disconnect within ~30s. The UI must confirm before calling.
+   *
+   * Requires "Cloudflare Tunnel: Write" on the API token.
+   */
+  rotateCloudflareTunnelSecret: (apiToken: string, tunnelId: string) =>
+    apiFetch<{ tunnelSecret: string; tunnelName: string; cnameTarget: string }>(
+      '/api/me/cloudflare/tunnels/rotate-secret',
+      {
+        method: 'POST',
+        body: JSON.stringify({ apiToken, tunnelId }),
+      }
+    ),
   /**
    * Inspect a public git repo by shallow-cloning server-side. Used by the
    * "Git clone" tab on the New project page so the user can pick

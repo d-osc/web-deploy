@@ -1,6 +1,6 @@
-import { header, nav, h1, button, div, img, span } from 'elit/el';
-import { routerLink } from 'elit/router';
-import { reactive } from 'elit/state';
+import { header, nav, h1, button, div, img, span } from '@elitjs/el';
+import { routerLink } from '@elitjs/router';
+import { reactive } from '@elitjs/state';
 import { router } from '../router.ts';
 import { authState, clearToken } from '../state/auth.ts';
 

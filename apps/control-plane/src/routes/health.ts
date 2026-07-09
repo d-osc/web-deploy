@@ -1,4 +1,4 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import type { HealthResponse } from '@web-deploy/shared-types';
 
 export function registerHealthRoutes(api: ServerRouter): void {

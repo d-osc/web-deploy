@@ -105,5 +105,38 @@ export const projects = [
     "createdAt": "2026-07-01T13:49:21.636Z",
     "ownerId": "legacy-admin",
     "slug": "post-restore-test"
+  },
+  {
+    "id": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "name": "devOS",
+    "slug": "devos",
+    "framework": "auto",
+    "engine": "bun",
+    "engineVersion": "1",
+    "gitSource": {
+      "provider": "github",
+      "repo": "n-devs/devOS",
+      "branch": "devin/1773664369-init-kernel"
+    },
+    "webhookSecret": "075bda7307b4af4677b5ec6227ac3340843a8e3ed841b1162fdf81dd6f839675",
+    "createdAt": "2026-07-08T22:18:00.970Z",
+    "ownerId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "customScripts": {
+      "dev": "bun run --watch index.ts",
+      "start": "bun run index.ts",
+      "typecheck": "bunx tsc --noEmit"
+    },
+    "installScript": "",
+    "buildScript": "",
+    "startScript": "start",
+    "customDomains": [
+      {
+        "hostname": "devos.idevcoder.com",
+        "status": "active",
+        "addedAt": "2026-07-09T11:44:58.040Z",
+        "verifiedAt": "2026-07-09T11:45:03.899Z"
+      }
+    ],
+    "cloudflareAccountId": "570e1727-c8ea-4439-8b72-413d97d616cb"
   }
 ];

@@ -1,5 +1,5 @@
-import { div, h1, p, button, a } from 'elit/el';
-import { createState, reactive } from 'elit/state';
+import { div, h1, p, button, a } from '@elitjs/el';
+import { createState, reactive } from '@elitjs/state';
 import type { OAuthProvider, PublicConfigResponse } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
 

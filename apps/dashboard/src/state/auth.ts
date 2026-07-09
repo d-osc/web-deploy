@@ -1,4 +1,4 @@
-import { createState } from 'elit/state';
+import { createState } from '@elitjs/state';
 import type { CurrentUserResponse } from '@web-deploy/shared-types';
 
 const TOKEN_KEY = 'wd_token';

@@ -676,7 +676,23 @@ function startDeployPolling(
         // a requirement for "deploy succeeded".
         if (ctx && !ctx.preview) {
           try {
-            await applyProjectStableRouting(ctx.projectId, ctx.slug, deploymentId, ctx.framework);
+            // Load the project so we can bake active custom-domain hostnames
+            // into the stable Ingress on first creation. Subsequent adds/removes
+            // go through the custom-domains route which patches the existing
+            // Ingress; this read only matters for the very first deploy when
+            // custom domains were attached before deploy succeeded.
+            const { getProject } = await import('./db/projects.ts');
+            const projectRecord = await getProject(ctx.projectId);
+            const activeCustomHosts = (projectRecord?.customDomains ?? [])
+              .filter((d) => d.status === 'active')
+              .map((d) => d.hostname);
+            await applyProjectStableRouting(
+              ctx.projectId,
+              ctx.slug,
+              deploymentId,
+              ctx.framework,
+              activeCustomHosts
+            );
           } catch (err) {
             console.error(
               `[deploy-pipeline] applyProjectStableRouting failed for ${ctx.projectId}:`,

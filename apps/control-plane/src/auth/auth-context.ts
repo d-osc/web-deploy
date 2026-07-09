@@ -1,4 +1,4 @@
-import type { ElitRequest } from 'elit/server';
+import type { ElitRequest } from '@elitjs/server';
 import type { PersonalAccessToken, User } from '@web-deploy/shared-types';
 import { verifyToken } from './jwt.ts';
 import { getPatByRawToken, looksLikePat } from '../db/pats.ts';

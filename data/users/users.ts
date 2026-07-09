@@ -14,7 +14,19 @@ export const users = [
     "githubRepoAccessToken": "Tu/vdSXCFVwIp+tu:GdPHmk44/wFvGw0zY178k3TApQG0BIV/9xr/OkRfcUi0yGCT1K4aZg==:X2QkuFir0vbW15lwflItvg==",
     "githubRepoTokenUpdatedAt": "2026-07-05T16:38:15.166Z",
     "gitlabRepoAccessToken": "fNbsC2j9r/uOiy7o:e98vBMSZORqyUd1fHY2MXGEvS81K+V49/iin3Wom6Uhk9Stz9vlduBkb+gqT17rMvw2IIeXe2nZj9EW4FrwpjQ==:QSz2Ld/3hW9o6Taj8VCZtQ==",
-    "gitlabRepoTokenUpdatedAt": "2026-07-05T13:33:14.992Z"
+    "gitlabRepoTokenUpdatedAt": "2026-07-05T13:33:14.992Z",
+    "cloudflareAccounts": [
+      {
+        "id": "570e1727-c8ea-4439-8b72-413d97d616cb",
+        "label": "idevcoder.com",
+        "apiToken": "6j8GFqoIJFN24+KS:4S4wQHlj3dJGbYd2LR0/RbH8eqhWOWoju/hCfGMUYe7KKq6hM4IXixoZGqSjiw02Ygu93Wo=:rViwwmQa3yH/LSEsSEmoPw==",
+        "accountId": "58ac8e42a9972577ef21bfb3ff9811f1",
+        "tunnelId": "948cb595-9a7c-4d67-bb6b-a7e14294b4ef",
+        "tunnelSecret": "AeraEOfZCUdZ06Af:Ul6kpmNDcOl2N+Nl19+79wMOevNqLX/pHIQ5+YpoWO+NokEUV43veV9QoCF4cUtpGSDH1LtgC9p930veqCHafg==:Ld0kEPhS6fmMZ2caUFjqvA==",
+        "connectedAt": "2026-07-09T09:32:16.520Z",
+        "isDefault": true
+      }
+    ]
   },
   {
     "id": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",

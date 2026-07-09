@@ -1,4 +1,4 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import { timingSafeEqual } from 'node:crypto';
 import type { ApiError } from '@web-deploy/shared-types';
 import { config } from '../config.ts';

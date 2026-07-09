@@ -1,6 +1,6 @@
-import { div, h2, p, button, span } from 'elit/el';
-import { createState, reactive, effect } from 'elit/state';
-import type { RouteParams } from 'elit/router';
+import { div, h2, p, button, span } from '@elitjs/el';
+import { createState, reactive, effect } from '@elitjs/state';
+import type { RouteParams } from '@elitjs/router';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
 import { getToken } from '../state/auth.ts';

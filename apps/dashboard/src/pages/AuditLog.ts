@@ -15,8 +15,8 @@ import {
   tr,
   th,
   td,
-} from 'elit/el';
-import { createState, reactive } from 'elit/state';
+} from '@elitjs/el';
+import { createState, reactive } from '@elitjs/state';
 import type { AuditEvent, Project } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
 

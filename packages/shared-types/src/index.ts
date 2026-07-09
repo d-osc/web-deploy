@@ -576,6 +576,73 @@ export interface Project {
    * project for API responses; not persisted in db/projects.ts.
    */
   stableUrl?: string;
+  /**
+   * Custom domains the project owner has attached to this project (e.g.
+   * `myapp.com`, `www.myapp.com`). Each entry tracks verification state —
+   * a domain starts `pending`, becomes `active` once the user's CNAME at
+   * their registrar resolves to the platform's CF Tunnel target, or `failed`
+   * if verification was attempted and the CNAME doesn't match.
+   *
+   * Backed by ingress-nginx Host rules (each hostname routes to the same
+   * project-stable Service) + a CF Tunnel Public Hostname ingress entry
+   * per host. SSL is handled by CF Universal SSL — the operator enables
+   * orange-cloud proxying on their CNAME; we don't manage certs ourselves.
+   *
+   * Absent on legacy projects (created before this field shipped); treated
+   * the same as an empty array.
+   */
+  customDomains?: CustomDomain[];
+  /**
+   * Which CF account this project's custom domains route through. Values:
+   *   - `undefined`: fall back to platform default (if configured); else
+   *     custom-domain routes return 400 with "owner must connect CF".
+   *   - `'platform-default'`: explicitly use the operator tunnel from .env.
+   *   - `<uuid>`: must exist in `owner.cloudflareAccounts[]` (verified
+   *     server-side on PATCH); else PATCH returns 400.
+   *
+   * Boot-time migration (M7.6) sets this to the owner's first account's id
+   * for pre-refactor projects whose owner had a single M7.5 account, so
+   * existing custom domains keep routing through the same tunnel.
+   */
+  cloudflareAccountId?: string;
+  /**
+   * Per-project CF resolution result. Computed by the control plane when
+   * serializing for API responses (not persisted). Replaces the M7.5
+   * `ownerCloudflare` field — now carries `selected`, `available[]`, and
+   * `platformDefault` so the dashboard can render the account picker
+   * dropdown + CNAME target + (when nothing's available) the CTA.
+   */
+  cloudflare?: ProjectCloudflareStatus;
+}
+
+/**
+ * A custom (user-owned) domain attached to a project. See `Project.customDomains`.
+ *
+ *   hostname    — lowercase, no scheme/port/path. Validated on add with the
+ *                 hostname regex; rejected if it ends with our own zone (would
+ *                 collide with project-stable URLs) or is already attached to
+ *                 any project.
+ *   status      —
+ *     'pending'  : just added; user hasn't pointed DNS at us yet (or hasn't
+ *                  clicked Verify since adding).
+ *     'active'   : CNAME resolves to <TUNNEL_ID>.cfargotunnel.com; CF Tunnel
+ *                  rule + Ingress Host rule are provisioned. Traffic at this
+ *                  hostname is served by the project's latest deployment.
+ *     'failed'   : verify was attempted and the CNAME didn't match; lastError
+ *                  explains what's expected.
+ *   addedAt     — ISO timestamp of add.
+ *   verifiedAt  — ISO of the first successful verify. Set once, never cleared
+ *                 (subsequent failed verifies flip status→failed but keep
+ *                 verifiedAt so we know it worked at some point).
+ *   lastError   — truncated message from the most recent failed verify. Cleared
+ *                 on next successful verify.
+ */
+export interface CustomDomain {
+  hostname: string;
+  status: 'pending' | 'active' | 'failed';
+  addedAt: string;
+  verifiedAt?: string;
+  lastError?: string;
 }
 
 export type DeploymentKind = 'main' | 'preview';
@@ -805,6 +872,15 @@ export interface ProjectUpdateRequest {
    * across engines ('22' is invalid for python, etc.).
    */
   engineVersion?: string;
+  /**
+   * Bind this project's custom domains to a specific CF account. Values:
+   * `'platform-default'` (operator tunnel from .env), a UUID in
+   * `owner.cloudflareAccounts[]`, or `null` to clear (fall back to platform
+   * default at runtime). Server validates UUIDs against the owner's accounts
+   * — arbitrary values are rejected with 400. Audit action:
+   * `project.cloudflare.binding.set`.
+   */
+  cloudflareAccountId?: string | null;
 }
 
 export interface DeploymentListResponse {
@@ -857,6 +933,26 @@ export interface PublicConfigResponse {
    * field so the dashboard doesn't need to import the constant directly.
    */
   supportedEngineVersions?: Readonly<Record<Engine, readonly string[]>>;
+  /**
+   * Removed in M7.5: per-user CF Tunnels replaced the shared operator tunnel,
+   * so there's no single global CNAME target anymore. The dashboard now
+   * reads `project.cloudflare.selected.cnameTarget` from the project detail
+   * response (or `/api/me/cloudflare/accounts` for the user's own list).
+   * Field kept optional for backward-compat with any old clients but always
+   * undefined on new servers.
+   */
+  tunnelCnameTarget?: never;
+  /**
+   * M7.6: true when the operator has provided a platform-default CF account
+   * via `.env` (`CF_API_TOKEN`, `CLOUDFLARE_TUNNEL_ID`, `CLOUDFLARE_TUNNEL_SECRET`,
+   * `CF_ACCOUNT_ID`). The dashboard Settings page shows a "Platform default
+   * configured by operator" info row when true, so users know projects can
+   * route through it without each user pasting their own token. Surfaced
+   * here (cheap read on /api/config) so the dashboard doesn't need a
+   * separate `/api/me/cloudflare/platform-default` round-trip on every page
+   * load just to know whether to render the card.
+   */
+  platformDefaultCloudflare?: boolean;
 }
 
 export interface LoginRequest {
@@ -914,7 +1010,319 @@ export interface User {
   bitbucketRepoAccessToken?: string;
   /** ISO timestamp of the last bitbucketRepoAccessToken write, for display. */
   bitbucketRepoTokenUpdatedAt?: string;
+  /**
+   * Cloudflare accounts the user has connected in /settings. Each entry is a
+   * (CF account + dedicated CF Tunnel + dedicated cloudflared Deployment)
+   * trio; projects the user owns bind to one of these by `CloudflareAccount.id`
+   * via `Project.cloudflareAccountId` to choose which tunnel routes their
+   * custom domains.
+   *
+   * Replaced the M7.5 single-account fields (cloudflareApiToken, etc.) in
+   * M7.6 — a user can now connect multiple CF accounts (e.g. personal +
+   * work), and a boot-time migration converts any pre-M7.6 single-account
+   * state to a single entry here with `isDefault: true` and `label: 'Migrated'`.
+   *
+   * Exactly one entry per user has `isDefault: true` (the first one added
+   * auto-defaults; subsequent adds default to false; removing the default
+   * promotes the next remaining). NEVER returned with `apiToken` or
+   * `tunnelSecret` populated — the route layer projects to
+   * `CloudflareAccountSummary` before serializing.
+   */
+  cloudflareAccounts?: CloudflareAccount[];
 }
+
+/**
+ * One CF account entry on a User. Stored encrypted at rest; the API only ever
+ * returns `CloudflareAccountSummary` (no secrets). The `id` is the primary
+ * key used by `Project.cloudflareAccountId` to bind a project to a tunnel.
+ */
+export interface CloudflareAccount {
+  /** randomUUID — primary key, referenced by `Project.cloudflareAccountId`. */
+  id: string;
+  /** User-settable, e.g. "Personal", "Work production". Free-form string. */
+  label: string;
+  /**
+   * AES-256-GCM blob of the scoped CF API token (see crypto/aes.ts). Used to
+   * manage this account's tunnel — verify token, create tunnel, add/remove
+   * ingress rules. NEVER returned to the client.
+   */
+  apiToken: string;
+  /** CF account UUID (plaintext — not sensitive). Resolved at add time. */
+  accountId: string;
+  /** UUID of the per-account CF Tunnel created at add time. Not sensitive. */
+  tunnelId: string;
+  /**
+   * AES-256-GCM blob of the tunnel secret issued at tunnel-create time.
+   * Combined with `accountId` + `tunnelId` to derive the cloudflared
+   * `TUNNEL_TOKEN` (`base64(JSON({a, t, s}))`). NEVER returned to the client.
+   */
+  tunnelSecret: string;
+  /** ISO timestamp of when this account was connected. */
+  connectedAt: string;
+  /**
+   * Exactly one entry per user has `isDefault: true`. Used as the default
+   * value for new projects the user creates (if they don't explicitly pick).
+   * Flipping this on one account clears it on all others for the same user.
+   */
+  isDefault: boolean;
+}
+
+/**
+ * Public projection of one CF account entry — what the API actually returns
+ * from `/api/me/cloudflare/accounts` and embeds in project detail responses
+ * (`project.cloudflare.available[]` + `project.cloudflare.selected`). Same
+ * shape as `CloudflareAccount` minus the encrypted `apiToken` + `tunnelSecret`.
+ */
+export interface CloudflareAccountSummary {
+  id: string;
+  label: string;
+  accountId: string;
+  tunnelId: string;
+  /** `<tunnelId>.cfargotunnel.com` — what users CNAME their custom domain at. */
+  cnameTarget: string;
+  isDefault: boolean;
+}
+
+/**
+ * Status of the operator-provided platform-default CF account, sourced from
+ * `.env` (`CF_API_TOKEN`, `CLOUDFLARE_TUNNEL_ID`, `CLOUDFLARE_TUNNEL_SECRET`,
+ * `CF_ACCOUNT_ID`). Embedded in project detail responses as
+ * `project.cloudflare.platformDefault` and returned by
+ * `GET /api/me/cloudflare/platform-default`. Null when not configured.
+ *
+ * Projects whose `cloudflareAccountId` is undefined or `'platform-default'`
+ * fall back to this. Custom domains on those projects route through the
+ * operator tunnel (same one serving project-stable `<slug>.<zone>` URLs).
+ */
+export interface PlatformCloudflareStatus {
+  accountId: string;
+  tunnelId: string;
+  /** `<tunnelId>.cfargotunnel.com`. */
+  cnameTarget: string;
+}
+
+/**
+ * Per-project CF resolution result, computed by the control plane when
+ * serializing a project for API responses (not persisted). `selected` is the
+ * account the project routes through (resolved from `cloudflareAccountId` +
+ * owner's accounts + platform-default fallback); `available` is the owner's
+ * account list for the picker dropdown; `platformDefault` is the operator
+ * tunnel if configured.
+ */
+export interface ProjectCloudflareStatus {
+  selected?: CloudflareAccountSummary | PlatformCloudflareStatus;
+  available: CloudflareAccountSummary[];
+  platformDefault?: PlatformCloudflareStatus;
+}
+
+/**
+ * Diagnostic snapshot for a single custom domain, returned by
+ * GET /api/projects/:id/domains/:hostname/diagnose. Used by the dashboard
+ * to explain why a domain is stuck on `pending`/`failed` or hitting CF
+ * Error 1033 / ingress 503 — surfaces the four things that could be wrong:
+ *   1. DNS still doesn't resolve to the tunnel (public DNS check)
+ *   2. The Public Hostname rule isn't actually on the tunnel
+ *   3. The cloudflared connector Deployment isn't Ready
+ *   4. The k8s Ingress rule for this hostname is missing, OR the app
+ *      Service has zero ready endpoints (most common cause of HTTP 503
+ *      once DNS + CF Tunnel are correct)
+ *
+ * Each section is self-contained so the UI can render them as a checklist.
+ */
+export interface CustomDomainDiagnosis {
+  hostname: string;
+  expectedCnameTarget: string;
+  /** Source of the tunnel the project is bound to. */
+  tunnelSource: 'user-account' | 'platform-default' | 'unresolved';
+  tunnelId: string;
+  dns: {
+    cnameRecords: string[];
+    aRecords: string[];
+    cnameMatches: boolean;
+    aRecordsAreCloudflare: boolean;
+    /** Raw c-ares error code if both lookups failed (e.g. ENOTFOUND). */
+    error: string | null;
+  };
+  tunnelRules: {
+    /** True when a rule with this hostname exists on the tunnel. */
+    hasRuleForHostname: boolean;
+    /** All Public Hostname rules currently on the tunnel. */
+    rules: Array<{ hostname?: string; service: string }>;
+    /** Non-fatal CF API error (e.g. token revoked) — surface to user. */
+    error: string | null;
+  };
+  connector: {
+    deploymentName: string | null;
+    namespace: string;
+    /** k8s Deployment Ready snapshot — null when the Deployment doesn't exist. */
+    status: {
+      ready: boolean;
+      readyReplicas: number;
+      failed: boolean;
+      failureReason: string | null;
+    } | null;
+  };
+  /**
+   * k8s-side routing state — the layer AFTER cloudflared. CF Tunnel
+   * forwards to ingress-nginx, which needs (a) an Ingress rule for this
+   * hostname and (b) ready endpoints on the app Service. A missing rule
+   * or zero ready endpoints is the most common cause of HTTP 503 from
+   * ingress-nginx once DNS + CF Tunnel are correctly configured.
+   */
+  k8sRouting: {
+    /** Stable Ingress object name: `app-<projectId>-stable`. */
+    ingressName: string;
+    /** True when the Ingress object exists in the cluster. */
+    ingressExists: boolean;
+    /** True when an Ingress rule matches this hostname. */
+    hasRuleForHostname: boolean;
+    /** Stable Service object name: `app-<projectId>-stable`. */
+    serviceName: string;
+    /** True when the Service object exists. */
+    serviceExists: boolean;
+    /** Ready/total endpoint counts. Null when Endpoints object missing. */
+    endpoints: { ready: number; total: number } | null;
+    /** Non-fatal k8s API error (e.g. RBAC denied) — surface to user. */
+    error: string | null;
+  };
+  /**
+   * Short human-readable verdict for the UI to show as the headline. One of:
+   *   'ok'                  — everything looks right; if CF still errors, retry
+   *                           the URL or wait a minute for config propagation.
+   *   'dns-pending'         — DNS doesn't resolve to the tunnel yet.
+   *   'rule-missing'        — Public Hostname rule isn't on the tunnel.
+   *   'connector-down'      — cloudflared Deployment isn't Ready / doesn't exist.
+   *   'ingress-missing'     — k8s Ingress rule isn't there (first deploy pending).
+   *   'app-not-ready'       — Ingress + Service exist but no ready endpoints.
+   *   'multiple-issues'     — more than one of the above.
+   */
+  verdict:
+    | 'ok'
+    | 'dns-pending'
+    | 'rule-missing'
+    | 'connector-down'
+    | 'ingress-missing'
+    | 'app-not-ready'
+    | 'multiple-issues';
+}
+
+/**
+ * Result of an active HTTP probe of a custom domain, returned by
+ * POST /api/projects/:id/domains/:hostname/probe. Performs two HTTP
+ * requests against the same backing Deployment via different routing
+ * paths:
+ *
+ *   1. **reference** — control-plane fetches the project's STABLE URL
+ *      (`https://<slug>.<APPS_BASE_DOMAIN>/`). This routes through the
+ *      platform-default CF Tunnel + operator's CF zone — same ingress-nginx
+ *      + Service + pods as the custom domain, but via a completely
+ *      independent CF account + tunnel. If this works, the app + the
+ *      platform's routing are definitely fine.
+ *   2. **customDomain** — control-plane fetches `https://<hostname>/`.
+ *      Same path real users take: user's CF zone → user's CF Tunnel →
+ *      cloudflared → ingress-nginx → app.
+ *
+ * Why not bypass CF entirely? An earlier version tried `node:http` against
+ * `ingress-nginx-controller.ingress-nginx.svc.cluster.local` with a `Host:
+ * <hostname>` header, but that only works when the control plane runs
+ * INSIDE the cluster. When the operator runs the control-plane locally
+ * (dev mode, common troubleshooting posture), cluster DNS isn't resolvable
+ * and the probe is useless. The stable-URL probe works from anywhere —
+ * local laptop, in-cluster pod, CI runner — because it's just an HTTPS
+ * fetch to a public hostname.
+ *
+ * Comparing the two pinpoints where 5xx originates:
+ *   - reference ok + custom ok → browser cache (try incognito)
+ *   - reference ok + custom 5xx + cf-cache HIT → CF edge cached a 5xx (purge)
+ *   - reference ok + custom 5xx → user's CF tunnel/edge issue (re-provision)
+ *   - reference ok + custom err → user's CF tunnel not routing
+ *   - reference 5xx + custom 5xx → app itself returning 5xx (pod logs)
+ *   - reference err → operator tunnel down OR APPS_BASE_DOMAIN not set
+ *
+ * Both probes send `Cache-Control: no-cache` so CF doesn't serve a stale
+ * cached response.
+ */
+export interface CustomDomainProbe {
+  hostname: string;
+  probedAt: string;
+  /**
+   * Reference probe via the project's stable URL. Hits the same app via
+   * the platform-default CF account + tunnel — independent of the user's
+   * CF setup, so it isolates "app is alive" from "user's CF routing works".
+   */
+  reference: {
+    /** HTTP status code, or null when the request errored before any response. */
+    status: number | null;
+    /** Round-trip milliseconds. Useful for spotting slow app pods vs slow CF. */
+    durationMs: number;
+    /** Network-layer error message (DNS, conn-refused, timeout). Null on success. */
+    error: string | null;
+    /** The stable URL that was probed (`https://<slug>.<APPS_BASE_DOMAIN>/`). */
+    target: string;
+  };
+  /**
+   * Custom-domain probe via the user's CF zone + user's CF Tunnel. Same path
+   * real users take. CF-specific headers (cf-cache-status, cf-ray) are
+   * captured to distinguish cached vs live 5xx.
+   */
+  customDomain: {
+    /** HTTP status code, or null when the request errored before any response. */
+    status: number | null;
+    durationMs: number;
+    error: string | null;
+    /** Value of the `cf-cache-status` response header (HIT/MISS/DYNAMIC/etc.). */
+    cfCacheStatus: string | null;
+    /** Value of the `cf-ray` response header — useful for reporting to CF support. */
+    cfRay: string | null;
+  };
+  /**
+   * Short human-readable verdict combining the two probes. The dashboard shows
+   * this as the panel headline so users don't have to interpret raw status
+   * codes themselves.
+   */
+  verdict:
+    | 'both-ok'              // both probes returned <400; site is reachable
+    | 'cf-cached-5xx'        // reference ok, custom 5xx with cf-cache-status HIT
+    | 'cf-edge-error'        // reference ok, custom 5xx (not necessarily cached)
+    | 'cf-tunnel-misroute'   // reference ok, custom errored (DNS/conn issue at CF layer)
+    | 'app-returning-5xx'    // BOTH probes got 5xx — the app itself is the source
+    | 'app-returning-4xx'    // both probes got 4xx — app rejecting the request
+    | 'reference-unreachable' // reference probe errored entirely (operator tunnel down / APPS_BASE_DOMAIN unset)
+    | 'custom-only-error'    // custom errored, reference didn't return 5xx (mixed)
+    | 'unknown';
+}
+
+/**
+ * Result of re-provisioning a custom domain via
+ * POST /api/projects/:id/domains/:hostname/reprobe. Re-runs tunnel rule
+ * provisioning, restarts the cloudflared Deployment to force a config
+ * reload, and returns what was done so the UI can confirm.
+ */
+export interface CustomDomainReprobeResult {
+  hostname: string;
+  tunnelRuleEnsured: boolean;
+  tunnelRuleError: string | null;
+  connectorRestarted: boolean;
+  connectorRestartError: string | null;
+  /** True when applyCustomDomainsToIngress ran without error. */
+  ingressEnsured: boolean;
+  ingressEnsureError: string | null;
+  /** Final status of the domain entry after re-provisioning. */
+  status: 'pending' | 'active' | 'failed';
+  lastError: string | null;
+}
+
+/**
+ * @deprecated Removed in M7.6 — replaced by `CloudflareAccountSummary` +
+ * `PlatformCloudflareStatus`. Kept as an alias to avoid dashboard churn
+ * during the migration; new code should use the new types directly.
+ */
+export type UserCloudflareStatus = {
+  connected: boolean;
+  accountId?: string;
+  tunnelId?: string;
+  cnameTarget?: string;
+};
 
 /**
  * Repo from GET /api/github/repos. Trimmed projection of GitHub's
@@ -1149,6 +1557,10 @@ export type AuditAction =
   | 'project.update'
   | 'project.delete'
   | 'project.inspect-git'
+  // custom domains (per-project, user-owned hostnames)
+  | 'project.domain.add'
+  | 'project.domain.verify'
+  | 'project.domain.remove'
   // deployments
   | 'deployment.create'
   | 'deployment.cancel'
@@ -1184,7 +1596,16 @@ export type AuditAction =
   | 'gitlab.disconnect_repos'
   // bitbucket integration
   | 'bitbucket.connect_repos'
-  | 'bitbucket.disconnect_repos';
+  | 'bitbucket.disconnect_repos'
+  // per-user CF Tunnel lifecycle
+  | 'user.cloudflare.account.add'
+  | 'user.cloudflare.account.remove'
+  | 'user.cloudflare.account.default'
+  | 'user.cloudflare.account.update'
+  | 'user.cloudflare.tunnel.rotate'
+  | 'project.cloudflare.binding.set'
+  // custom domain lifecycle
+  | 'project.domain.reprobe';
 
 /**
  * A single audit event. `actorUserId` is null for unauthenticated (rare —

@@ -1,4 +1,4 @@
-import { CreateStyle } from 'elit/style';
+import { CreateStyle } from '@elitjs/style';
 
 export function injectStyles() {
   const css = new CreateStyle();
@@ -429,6 +429,199 @@ export function injectStyles() {
   css.addClass('domain__status--failed', { background: '#f8d7da', color: '#721c24' });
   css.addClass('domain__status--ready', { background: '#d1ecf1', color: '#0c5460' });
 
+  // Custom-domain list on the project Settings page (the `domain-list` family,
+  // hyphenated — distinct from the older `domain__` underscore family above
+  // which was for the project Overview preview). Each row is a flex line:
+  // colored status dot + hostname + status badge + action buttons. The dot
+  // repeats the badge status in a scannable way so users can see at a glance
+  // which domains are live without reading the badge text.
+  css.addClass('domain-list', {
+    listStyle: 'none',
+    padding: 0,
+    margin: '12px 0 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  });
+  css.addClass('domain-list__item', {
+    padding: '10px 12px',
+    border: '1px solid #e5e5e5',
+    borderRadius: '6px',
+    background: '#fff',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  });
+  css.addClass('domain-list__row', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+  });
+  // Colored status dot before the hostname. Default gray is overridden by
+  // the --active / --pending / --failed modifiers; the gray fallback covers
+  // any future status value added before its modifier class exists.
+  css.addClass('domain-list__dot', {
+    display: 'inline-block',
+    width: '8px',
+    height: '8px',
+    borderRadius: '50%',
+    background: '#999',
+    flexShrink: 0,
+  });
+  css.addClass('domain-list__dot--active', { background: '#22c55e' });
+  css.addClass('domain-list__dot--pending', { background: '#f59e0b' });
+  css.addClass('domain-list__dot--failed', { background: '#ef4444' });
+  css.addClass('domain-list__hostname', {
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    fontSize: '13px',
+    fontWeight: 600,
+  });
+  css.addClass('domain-list__actions', {
+    display: 'flex',
+    gap: '6px',
+    flexWrap: 'wrap',
+    marginLeft: 'auto',
+  });
+  css.addClass('domain-list__hint', { fontSize: '12px' });
+
+  // Status badge tints for the custom-domain list. Mirrors the domain__status
+  // palette above so the dot, the badge, and the inline illustrations in the
+  // instructions text below the form all speak the same color language:
+  // green=active, amber=pending, red=failed.
+  css.addClass('badge--success', { background: '#d4edda', color: '#155724' });
+  css.addClass('badge--pending', { background: '#fff3cd', color: '#856404' });
+  css.addClass('badge--error', { background: '#f8d7da', color: '#721c24' });
+
+  // Inline diagnostic panel for custom domains (M7.6.1). Renders below the
+  // row when the user clicks "Diagnose". Layout: colored headline + a
+  // three-row checklist (DNS / Tunnel rule / Connector) + meta line.
+  css.addClass('diagnosis', {
+    marginTop: '8px',
+    padding: '10px 12px',
+    background: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '6px',
+    fontSize: '12px',
+  });
+  css.addClass('diagnosis--error', {
+    background: '#fef2f2',
+    borderColor: '#fecaca',
+    color: '#991b1b',
+  });
+  css.addClass('diagnosis__headline', {
+    margin: '0 0 8px 0',
+    fontWeight: 600,
+    color: '#0f172a',
+  });
+  css.addClass('diagnosis__checks', {
+    listStyle: 'none',
+    padding: '0',
+    margin: '0 0 8px 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+  });
+  css.addClass('check', {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '8px',
+    padding: '2px 0',
+  });
+  css.addClass('check--ok', { color: '#155724' });
+  css.addClass('check--bad', { color: '#991b1b' });
+  css.addClass('check__icon', {
+    display: 'inline-block',
+    width: '16px',
+    textAlign: 'center',
+    fontWeight: 700,
+    flexShrink: 0,
+  });
+  css.addClass('check__label', { flex: 1, wordBreak: 'break-word' });
+  css.addClass('diagnosis__meta', {
+    margin: '0',
+    fontSize: '11px',
+    color: '#64748b',
+    wordBreak: 'break-all',
+  });
+  css.addClass('diagnosis__meta code', {
+    background: '#e2e8f0',
+    padding: '1px 4px',
+    borderRadius: '3px',
+    fontSize: '10px',
+  });
+
+  // Active HTTP probe panel for custom domains (M7.6.2). Renders when the
+  // user clicks "Probe" — shows two HTTP status codes (internal bypass-CF +
+  // external full-CF-path) and a combined verdict pointing at the failing
+  // layer. Tone drives border/background color so the user can scan at a
+  // glance: green=both-ok, amber=CF-cache/edge issue, red=app or tunnel
+  // failure.
+  css.addClass('probe', {
+    marginTop: '8px',
+    padding: '10px 12px',
+    background: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '6px',
+    fontSize: '12px',
+  });
+  css.addClass('probe--ok', {
+    background: '#ecfdf5',
+    borderColor: '#a7f3d0',
+  });
+  css.addClass('probe--warn', {
+    background: '#fffbeb',
+    borderColor: '#fde68a',
+  });
+  css.addClass('probe--bad', {
+    background: '#fef2f2',
+    borderColor: '#fecaca',
+  });
+  css.addClass('probe--error', {
+    background: '#fef2f2',
+    borderColor: '#fecaca',
+    color: '#991b1b',
+  });
+  css.addClass('probe__headline', {
+    margin: '0 0 8px 0',
+    fontWeight: 600,
+    color: '#0f172a',
+    lineHeight: 1.4,
+  });
+  css.addClass('probe__checks', {
+    listStyle: 'none',
+    padding: '0',
+    margin: '0 0 8px 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+  });
+  css.addClass('probe__check', {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '6px',
+    padding: '2px 0',
+    flexWrap: 'wrap',
+  });
+  css.addClass('probe__check code', {
+    background: '#e2e8f0',
+    padding: '1px 4px',
+    borderRadius: '3px',
+    fontSize: '10px',
+    wordBreak: 'break-all',
+  });
+  css.addClass('probe__meta', {
+    margin: '0',
+    fontSize: '11px',
+    color: '#64748b',
+  });
+  css.addClass('probe__meta code', {
+    background: '#e2e8f0',
+    padding: '1px 4px',
+    borderRadius: '3px',
+    fontSize: '10px',
+  });
+
   css.addClass('deployment-list', { display: 'flex', flexDirection: 'column', gap: '8px' });
   css.addClass('deployment-card', {
     background: '#fff',
@@ -836,6 +1029,163 @@ export function injectStyles() {
   css.addClass('pat-form input[type="text"]', {
     flex: '1',
     minWidth: '200px',
+  });
+  // Cloudflare accounts card (M7.6 — multi-account). cf-form mirrors pat-form's
+  // stack layout for the add-account form; cf-account-list + cf-account-row
+  // lay out the list of existing accounts; cf-platform-default is the operator-
+  // fallback info row; cf-default-badge tags the isDefault account.
+  css.addClass('cf-form', {
+    marginTop: '16px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+    alignItems: 'stretch',
+  });
+  css.addClass('cf-form input[type="password"]', {
+    flex: '1',
+    minWidth: '200px',
+  });
+  css.addClass('cf-form input[type="text"]', {
+    flex: '1',
+    minWidth: '200px',
+  });
+  // Adopt-existing-tunnel toggle row. Compact horizontal label so it reads
+  // as an optional advanced branch, not a primary action.
+  css.addClass('cf-adopt-toggle', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    fontSize: '13px',
+    cursor: 'pointer',
+    color: '#555',
+  });
+  // Indented container for the Tunnel ID + Tunnel Secret fields when the
+  // adopt toggle is on. Left border ties them visually to the toggle that
+  // revealed them.
+  css.addClass('cf-adopt-fields', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    padding: '10px 12px',
+    marginLeft: '8px',
+    borderLeft: '2px solid #cfe3ff',
+    background: '#fafcff',
+  });
+  css.addClass('cf-adopt-fields input[type="text"]', {
+    flex: '1',
+    minWidth: '200px',
+  });
+  css.addClass('cf-adopt-fields input[type="password"]', {
+    flex: '1',
+    minWidth: '200px',
+  });
+  // "I lost my secret" escape hatch inside the adopt panel. Smaller than
+  // the primary Add button, aligned left so it reads as a side action.
+  css.addClass('cf-rotate-btn', {
+    alignSelf: 'flex-start',
+    padding: '4px 10px',
+    fontSize: '12px',
+    marginTop: '2px',
+  });
+  // Warning text under the rotate button. Tighter than the default <p>
+  // to fit visually under the smaller button.
+  css.addClass('cf-rotate-hint', {
+    fontSize: '11px',
+    margin: '0',
+  });
+  // Success acknowledgement shown after a successful rotate. Green-tinted
+  // so it reads as confirmation, distinct from the muted hint above.
+  css.addClass('cf-rotate-success', {
+    margin: '4px 0 0 0',
+    padding: '8px 10px',
+    fontSize: '12px',
+    background: '#ecfdf5',
+    border: '1px solid #a7f3d0',
+    borderRadius: '6px',
+    color: '#065f46',
+  });
+  css.addClass('cf-rotate-success code', {
+    background: '#d1fae5',
+    padding: '1px 4px',
+    borderRadius: '3px',
+    fontSize: '11px',
+    wordBreak: 'break-all',
+  });
+  // Operator-provided platform-default info row. Subtle surface so it reads
+  // as ambient context, not a primary action.
+  css.addClass('cf-platform-default', {
+    padding: '10px 12px',
+    background: '#f0f7ff',
+    border: '1px solid #cfe3ff',
+    borderRadius: '6px',
+    marginBottom: '12px',
+    wordBreak: 'break-all',
+  });
+  // Account list. Mirrors pat-list + invite-list semantics: vertical stack
+  // of rows separated by hairline borders.
+  css.addClass('cf-account-list', {
+    listStyle: 'none',
+    padding: '0',
+    margin: '0 0 16px 0',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0',
+  });
+  css.addClass('cf-account-row', {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    flexWrap: 'wrap',
+    padding: '12px 0',
+    borderBottom: '1px solid #eee',
+  });
+  css.addClass('cf-account-row__meta', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+    minWidth: '0',
+    flex: '1',
+  });
+  css.addClass('cf-account-row__ids', {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '6px',
+    fontSize: '13px',
+    wordBreak: 'break-all',
+  });
+  css.addClass('cf-account-row__actions', {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    flexShrink: '0',
+  });
+  // isDefault badge — small green tag so users can spot the default at a
+  // glance without reading labels. Mirrors the success-badge palette.
+  css.addClass('cf-default-badge', {
+    display: 'inline-block',
+    padding: '2px 8px',
+    fontSize: '11px',
+    fontWeight: '600',
+    color: '#1a7f37',
+    background: '#dafbe1',
+    borderRadius: '12px',
+    marginLeft: '8px',
+  });
+  // Legacy cf-summary kept for the project Settings page where it may still
+  // be referenced for the per-account summary block in the future.
+  css.addClass('cf-summary', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    padding: '10px 12px',
+    background: '#fafafa',
+    border: '1px solid #eee',
+    borderRadius: '6px',
+  });
+  css.addClass('cf-summary p', {
+    margin: '0',
+    wordBreak: 'break-all',
   });
   css.addClass('pat-scopes', {
     display: 'flex',

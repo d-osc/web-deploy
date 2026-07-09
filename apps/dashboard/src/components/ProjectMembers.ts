@@ -12,8 +12,8 @@ import {
   li,
   select,
   option,
-} from 'elit/el';
-import { createState, reactive, bindValue } from 'elit/state';
+} from '@elitjs/el';
+import { createState, reactive, bindValue } from '@elitjs/state';
 import type {
   ProjectMember,
   ProjectMemberRole,

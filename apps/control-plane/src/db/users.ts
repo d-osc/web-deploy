@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 import type { OAuthProvider, User } from '@web-deploy/shared-types';
 
 const db = new Database({ dir: './data/users', language: 'ts' });
@@ -163,4 +163,83 @@ async function readAll(): Promise<User[]> {
 async function writeAll(users: User[]): Promise<void> {
   const code = `export const users = ${JSON.stringify(users, null, 2)};\n`;
   db.save('users', code);
+}
+
+/**
+ * M7.6 one-shot migration: convert each user's pre-refactor single-account
+ * CF fields (`cloudflareApiToken`, `cloudflareAccountId`, `cloudflareTunnelId`,
+ * `cloudflareTunnelSecret`, `cloudflareConnectedAt`) into the new
+ * `cloudflareAccounts: CloudflareAccount[]` array shape.
+ *
+ * Idempotent via data shape (matches the `backfillProjectSlugs` pattern):
+ * users who already have `cloudflareAccounts` set are skipped, so subsequent
+ * boots are no-ops. Saves once at the end if any user was migrated.
+ *
+ * The migrated entry carries a fresh UUID (`id`), label `'Migrated'`,
+ * `isDefault: true`, and copies the encrypted apiToken + tunnelSecret
+ * verbatim (no re-encryption — the AES key is the same). The five old
+ * fields are cleared (`undefined`) on the migrated user.
+ *
+ * Runs BEFORE `backfillCustomDomainsToPending` in the boot chain so the
+ * latter can stamp `project.cloudflareAccountId = '<migrated-uuid>'` for
+ * pre-refactor projects — keeping existing custom domains on the same
+ * tunnel they were using.
+ */
+export async function migrateUserCloudflareToAccounts(): Promise<void> {
+  const users = await readAll();
+  let migrated = 0;
+  let changed = false;
+  const next = users.map((u) => {
+    // Read legacy fields through a typed projection — the User interface no
+    // longer declares them, but on-disk records created before M7.6 still do.
+    const legacy = u as User & LegacyCloudflareUser;
+    // Skip users with no old fields OR already-migrated users.
+    if (!legacy.cloudflareApiToken || u.cloudflareAccounts) return u;
+    migrated += 1;
+    changed = true;
+    const {
+      cloudflareApiToken,
+      cloudflareAccountId,
+      cloudflareTunnelId,
+      cloudflareTunnelSecret,
+      cloudflareConnectedAt,
+      ...rest
+    } = legacy;
+    const migratedUser: User = {
+      ...rest,
+      cloudflareAccounts: [
+        {
+          id: randomUUID(),
+          label: 'Migrated',
+          apiToken: cloudflareApiToken,
+          accountId: cloudflareAccountId!,
+          tunnelId: cloudflareTunnelId!,
+          tunnelSecret: cloudflareTunnelSecret!,
+          connectedAt: cloudflareConnectedAt ?? new Date().toISOString(),
+          isDefault: true,
+        },
+      ],
+    };
+    return migratedUser;
+  });
+  if (changed) {
+    await writeAll(next);
+    console.log(
+      `[users] M7.6 migration: converted ${migrated} user(s) from single-account fields to cloudflareAccounts[]`
+    );
+  }
+}
+
+/**
+ * Pre-M7.6 shape: a user with single-account CF fields. Used only by
+ * `migrateUserCloudflareToAccounts` to read on-disk legacy records that
+ * predate the cloudflareAccounts[] array shape. Not exported — internal
+ * migration detail.
+ */
+interface LegacyCloudflareUser {
+  cloudflareApiToken?: string;
+  cloudflareAccountId?: string;
+  cloudflareTunnelId?: string;
+  cloudflareTunnelSecret?: string;
+  cloudflareConnectedAt?: string;
 }

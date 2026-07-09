@@ -1,4 +1,4 @@
-import type { ServerRouteContext } from 'elit/server';
+import type { ServerRouteContext } from '@elitjs/server';
 import type { PatScope, ProjectMemberRole, User } from '@web-deploy/shared-types';
 import type { AuthedRequest } from './auth-context.ts';
 import { getProject } from '../db/projects.ts';

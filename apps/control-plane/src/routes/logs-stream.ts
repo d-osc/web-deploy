@@ -1,7 +1,7 @@
 import type {
   WebSocketEndpointConfig,
   WebSocketEndpointContext,
-} from 'elit/types';
+} from '@elitjs/server';
 import { resolveAuthFromToken } from '../auth/auth-context.ts';
 import { config } from '../config.ts';
 import { getDeployment } from '../db/deployments.ts';

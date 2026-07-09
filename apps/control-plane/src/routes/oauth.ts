@@ -1,4 +1,4 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import { randomBytes } from 'node:crypto';
 import type { ApiError, OAuthProvider } from '@web-deploy/shared-types';
 import { config, enabledOauthProviders } from '../config.ts';

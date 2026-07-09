@@ -5360,5 +5360,525 @@ export const events = [
       "harborRepoDeleted": true
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "fe49ad65-4db7-47ac-a087-551bab20ec49",
+    "timestamp": "2026-07-08T22:17:58.207Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.inspect-git",
+    "projectId": "unknown",
+    "metadata": {
+      "url": "https://github.com/n-devs/devOS.git",
+      "defaultBranch": "devin/1773664369-init-kernel",
+      "hasPackageJson": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "1cab14b8-4da3-46f4-90d4-427056a99ee1",
+    "timestamp": "2026-07-08T22:18:00.973Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.create",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "metadata": {
+      "name": "devOS",
+      "framework": "auto",
+      "scriptsCount": 3,
+      "startScript": "start",
+      "buildScript": "",
+      "installScript": ""
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "65a13466-d62a-4c68-80f2-fc62637c5d16",
+    "timestamp": "2026-07-08T22:18:06.442Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "281daa51-d078-4c9f-8711-8184f5f6d066",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "6bddd8a7-2720-4db6-bb8a-eaa4dac42642",
+    "timestamp": "2026-07-09T04:35:07.435Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "281daa51-d078-4c9f-8711-8184f5f6d066",
+    "metadata": {
+      "status": "failed",
+      "kind": "main",
+      "hadK8s": false,
+      "hadJob": false,
+      "hadImage": false,
+      "imageDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "245b1932-b7ba-4931-a3c4-4befc941f3e6",
+    "timestamp": "2026-07-09T04:35:08.534Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "28b95f8d-48b1-4dfc-8bd5-00ef74e9feb6",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "f45c4ed3-4898-4c30-9c7d-0d3494c1a131",
+    "timestamp": "2026-07-09T04:58:01.667Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.delete",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "28b95f8d-48b1-4dfc-8bd5-00ef74e9feb6",
+    "metadata": {
+      "status": "failed",
+      "kind": "main",
+      "hadK8s": false,
+      "hadJob": false,
+      "hadImage": false,
+      "imageDeleted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "2f27ba49-82db-4ee2-94d1-11f968560b5c",
+    "timestamp": "2026-07-09T04:58:03.259Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "deployment.create",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "42df2062-194a-416c-8347-93c76bf59867",
+    "metadata": {
+      "source": "manual",
+      "sha": "HEAD"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8c11e3c5-6b2f-4e99-83dd-0b195ae4444c",
+    "timestamp": "2026-07-09T05:33:01.703Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.add",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "hostname": "devos.idevcoder.com"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "85b89790-1646-4c93-ab79-3295912a24a6",
+    "timestamp": "2026-07-09T05:33:54.076Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (queryCname ECONNREFUSED devos.idevcoder.com). Wait for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "7704bcbc-6a9b-4eaf-b69b-3a84972f07ee",
+    "timestamp": "2026-07-09T05:34:00.097Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (queryCname ECONNREFUSED devos.idevcoder.com). Wait for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3f30f311-f46c-4273-a2ba-ee9b4e20e643",
+    "timestamp": "2026-07-09T05:34:00.761Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (queryCname ECONNREFUSED devos.idevcoder.com). Wait for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "18ac9b09-0b69-47ad-bccc-63b7526028c6",
+    "timestamp": "2026-07-09T05:38:33.393Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true,
+      "warning": "Tunnel rule provisioning failed: CF token has no accessible accounts — set CF_ACCOUNT_ID explicitly."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "075b886c-9843-45a8-8039-35d23295d5e6",
+    "timestamp": "2026-07-09T05:38:39.312Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true,
+      "warning": "Tunnel rule provisioning failed: CF token has no accessible accounts — set CF_ACCOUNT_ID explicitly."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "66e85930-2de1-472c-b2e5-13056d826275",
+    "timestamp": "2026-07-09T09:32:16.525Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "user.cloudflare.account.add",
+    "targetResourceId": "948cb595-9a7c-4d67-bb6b-a7e14294b4ef",
+    "metadata": {
+      "accountId": "58ac8e42a9972577ef21bfb3ff9811f1",
+      "tunnelId": "948cb595-9a7c-4d67-bb6b-a7e14294b4ef",
+      "label": "idevcoder.com",
+      "adopted": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "1de36bff-35b6-4fae-8955-6cdcb9b656de",
+    "timestamp": "2026-07-09T09:40:53.206Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENODATA). Wait for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9914b04d-547c-4be9-b3f9-c83f7862ab6a",
+    "timestamp": "2026-07-09T09:41:09.828Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENODATA). Wait for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "2fb2fa29-4c5f-4648-a3ac-e56359d88799",
+    "timestamp": "2026-07-09T09:41:52.277Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENODATA). Wait for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "9eaa51b2-71ce-41dd-aa4a-155f5a3068a2",
+    "timestamp": "2026-07-09T09:54:45.475Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "51ddbb15-d755-42bf-8ba9-690dfa72bc1b",
+    "timestamp": "2026-07-09T10:16:53.705Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "530aedaa-517a-48ad-897d-67c76bef92d2",
+    "timestamp": "2026-07-09T10:17:26.668Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.reprobe",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "hostname": "devos.idevcoder.com",
+      "tunnelRuleEnsured": true,
+      "connectorRestarted": false,
+      "tunnelRuleError": null,
+      "connectorRestartError": "HTTP-Code: 400\nMessage: Unknown API Status Code!\nBody: \"{\\\"kind\\\":\\\"Status\\\",\\\"apiVersion\\\":\\\"v1\\\",\\\"metadata\\\":{},\\\"status\\\":\\\"Failure\\\",\\\"message\\\":\\\"error decoding patch: json: cannot unmarshal obj"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "006b1da8-dd35-4708-a8d0-122c3627b5e5",
+    "timestamp": "2026-07-09T10:18:18.852Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "5e3c2939-c7ab-4e9e-87b5-a2547d8f354c",
+    "timestamp": "2026-07-09T10:31:14.639Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ace2ceea-2c45-4c74-a64c-6ec170837472",
+    "timestamp": "2026-07-09T10:37:20.368Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "28256fe9-31f1-462a-9e30-bff5293ce68a",
+    "timestamp": "2026-07-09T10:47:59.636Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "0c7211c2-5685-4580-851a-ac01d68c731d",
+    "timestamp": "2026-07-09T10:57:25.124Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "e7ad4834-ae1e-4bcc-b8b7-4b230b0f62cd",
+    "timestamp": "2026-07-09T11:16:58.066Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "349d7a9a-44aa-4206-8fb8-211a48c0e9ba",
+    "timestamp": "2026-07-09T11:41:03.627Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "38385a52-4d94-453e-adc0-1d9ba4b46864",
+    "timestamp": "2026-07-09T11:41:29.877Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.remove",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "hostname": "devos.idevcoder.com",
+      "wasActive": true
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a235f391-5513-4b40-93e5-295ecd8fc9fd",
+    "timestamp": "2026-07-09T11:42:38.576Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.add",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "hostname": "devos.idevocer.com"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "8bf9edef-0f76-4ac6-87ec-010b96a157ab",
+    "timestamp": "2026-07-09T11:42:42.982Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENOTFOUND). No CNAME or A records found yet — wait a minute for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "039937fe-1be2-4ed3-984a-25457f88139c",
+    "timestamp": "2026-07-09T11:44:06.951Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENOTFOUND). No CNAME or A records found yet — wait a minute for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "29ef2a84-6208-4324-9bd7-ae3adbb42f74",
+    "timestamp": "2026-07-09T11:44:07.816Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENOTFOUND). No CNAME or A records found yet — wait a minute for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "ef8e629f-845e-4e45-a149-751377449320",
+    "timestamp": "2026-07-09T11:44:35.925Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENOTFOUND). No CNAME or A records found yet — wait a minute for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "44820652-c932-4786-8621-d71cd2068cc3",
+    "timestamp": "2026-07-09T11:44:36.614Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "success": false,
+      "reason": "DNS lookup failed (ENOTFOUND). No CNAME or A records found yet — wait a minute for DNS to propagate after adding the CNAME, then retry."
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "3a1684a1-6060-4135-9c00-14131e6d69aa",
+    "timestamp": "2026-07-09T11:44:56.287Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.remove",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevocer.com",
+    "metadata": {
+      "hostname": "devos.idevocer.com",
+      "wasActive": false
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "83848bc2-6644-4f1e-8dfb-d8dd6c632723",
+    "timestamp": "2026-07-09T11:44:58.041Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.add",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "hostname": "devos.idevcoder.com"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "0734e08a-f213-4c94-8362-83f7c32b2799",
+    "timestamp": "2026-07-09T11:45:03.900Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "project.domain.verify",
+    "projectId": "6bc2e981-7a78-46db-9283-7e397cb86439",
+    "targetResourceId": "devos.idevcoder.com",
+    "metadata": {
+      "success": true
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];

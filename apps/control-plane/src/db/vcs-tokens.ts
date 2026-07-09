@@ -1,4 +1,4 @@
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 import type { GitProvider } from '@web-deploy/shared-types';
 
 interface StoredVcsToken {

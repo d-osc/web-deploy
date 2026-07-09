@@ -8,6 +8,7 @@ import {
   type V1Ingress,
   type V1Secret,
   type V1DeploymentStatus,
+  type V1Endpoints,
 } from '@kubernetes/client-node';
 
 let kubeConfig: KubeConfig | null = null;
@@ -72,6 +73,48 @@ export async function deleteDeployment(namespace: string, name: string): Promise
     if (isNotFound(err)) return;
     throw err;
   }
+}
+
+/**
+ * Strategic merge patch on a Deployment. Used by `restartDeployment` to
+ * bump the pod-template annotation (the kubectl rollout restart trick);
+ * kept generic so future callers can patch other fields without a new
+ * helper per shape.
+ *
+ * The kubernetes-client-node SDK defaults to strategic-merge-patch when
+ * the body is a plain object — that's what `kubectl patch` uses too, and
+ * it knows how to merge list fields (containers, labels) intelligently
+ * rather than replacing them wholesale (which json-merge-patch would do).
+ */
+export async function patchDeployment(
+  namespace: string,
+  name: string,
+  patch: object
+): Promise<V1Deployment> {
+  return apps().patchNamespacedDeployment({ name, namespace, body: patch });
+}
+
+/**
+ * Restart a Deployment by stamping a `restartedAt` annotation on its pod
+ * template. The Deployment controller sees a template change and rolls out
+ * fresh pods, which is what `kubectl rollout restart` does under the hood.
+ *
+ * Used by the custom-domain re-probe flow to force cloudflared to re-pull
+ * its Public Hostname rules from CF's control plane when a request is
+ * hitting Error 1033 (stale connector config).
+ */
+export async function restartDeployment(namespace: string, name: string): Promise<void> {
+  await patchDeployment(namespace, name, {
+    spec: {
+      template: {
+        metadata: {
+          annotations: {
+            'kubectl.kubernetes.io/restartedAt': new Date().toISOString(),
+          },
+        },
+      },
+    },
+  });
 }
 
 export interface DeploymentStatusSnapshot {
@@ -203,6 +246,39 @@ export async function getService(
   }
 }
 
+/**
+ * Count the ready (passing readiness) endpoints backing a Service. Returns
+ * { ready, total } where `total` is all addresses (ready + not ready) and
+ * `ready` is the subset that's reported Ready by k8s.
+ *
+ * Used by the custom-domain diagnose flow to distinguish "Ingress rule
+ * exists but the app Service has zero ready pods" (the most common cause
+ * of HTTP 503 from ingress-nginx) from "Ingress rule itself is missing".
+ *
+ * Returns null when the Endpoints object doesn't exist (which usually
+ * means the Service doesn't select any pods — different from "exists but
+ * empty"). Caller treats both as "no ready endpoints".
+ */
+export async function getServiceEndpoints(
+  namespace: string,
+  name: string
+): Promise<{ ready: number; total: number } | null> {
+  let ep: V1Endpoints | null;
+  try {
+    ep = await core().readNamespacedEndpoints({ name, namespace });
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+  let ready = 0;
+  let total = 0;
+  for (const subset of ep.subsets ?? []) {
+    total += (subset.addresses ?? []).length + (subset.notReadyAddresses ?? []).length;
+    ready += (subset.addresses ?? []).length;
+  }
+  return { ready, total };
+}
+
 export async function replaceService(
   namespace: string,
   name: string,
@@ -239,6 +315,19 @@ export async function getIngress(
   }
 }
 
+/**
+ * Full replace of an Ingress object — PUT semantics, same as `replaceService`.
+ * Used by custom-domain provisioning to read-modify-write the rules[] array
+ * (add/remove hostname entries) without recreating the whole Ingress.
+ */
+export async function replaceIngress(
+  namespace: string,
+  name: string,
+  ingress: V1Ingress
+): Promise<V1Ingress> {
+  return networking().replaceNamespacedIngress({ name, namespace, body: ingress });
+}
+
 export async function deleteIngress(namespace: string, name: string): Promise<void> {
   try {
     await networking().deleteNamespacedIngress({ name, namespace });
@@ -253,6 +342,38 @@ export async function createSecret(
   secret: V1Secret
 ): Promise<V1Secret> {
   return core().createNamespacedSecret({ namespace, body: secret });
+}
+
+/**
+ * Read a Secret by name. Returns null on 404 (idempotent check pattern, same
+ * as getService/getIngress). Used by per-user cloudflared Deployment setup
+ * to detect whether the `cloudflared-token-{userIdShort}` Secret already
+ * exists before deciding to create-or-replace.
+ */
+export async function getSecret(
+  namespace: string,
+  name: string
+): Promise<V1Secret | null> {
+  try {
+    return await core().readNamespacedSecret({ name, namespace });
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * Full replace of a Secret — PUT semantics, same as `replaceService`.
+ * Reads body.fieldType from the caller; `stringData` is preferred over
+ * `data` because it accepts plain strings (the kubernetes-client library
+ * base64-encodes on the wire).
+ */
+export async function replaceSecret(
+  namespace: string,
+  name: string,
+  secret: V1Secret
+): Promise<V1Secret> {
+  return core().replaceNamespacedSecret({ name, namespace, body: secret });
 }
 
 export async function deleteSecret(namespace: string, name: string): Promise<void> {

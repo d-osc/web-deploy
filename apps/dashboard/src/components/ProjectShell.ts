@@ -1,6 +1,6 @@
-import { div, nav, a, h2 } from 'elit/el';
-import { reactive } from 'elit/state';
-import type { VNode } from 'elit';
+import { div, nav, a, h2 } from '@elitjs/el';
+import { reactive } from '@elitjs/state';
+import type { VNode } from '@elitjs/core';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
 import { cacheState, readCachedProject, setCachedProject } from '../state/project-cache.ts';

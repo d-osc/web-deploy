@@ -1,5 +1,5 @@
-import { createRouter, createRouterView, type Route, type RouteParams } from 'elit/router';
-import type { VNode } from 'elit';
+import { createRouter, createRouterView, type Route, type RouteParams } from '@elitjs/router';
+import type { VNode } from '@elitjs/core';
 import { HomePage } from './pages/Home.ts';
 import { LoginPage } from './pages/Login.ts';
 import { LoginCallbackPage } from './pages/LoginCallback.ts';

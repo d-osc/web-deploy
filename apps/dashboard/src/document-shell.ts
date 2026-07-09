@@ -1,4 +1,4 @@
-import { html, head, body, title, meta, div, script, link } from 'elit/el';
+import { html, head, body, title, meta, div, script, link } from '@elitjs/el';
 
 export function documentShell() {
   return html(

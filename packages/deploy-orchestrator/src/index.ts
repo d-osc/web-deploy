@@ -5,6 +5,7 @@ import {
   replaceService,
   createIngress,
   getIngress,
+  replaceIngress,
   createSecret,
   deleteDeployment,
   deleteService,
@@ -229,12 +230,21 @@ export function projectStableUrl(slug: string): string {
  * @param slug       Used for the Ingress host (`<slug>.<APPS_BASE_DOMAIN>`).
  *                   Immutable per-project — the host is set on first deploy
  *                   and never re-derived, so renames don't break URLs.
+ * @param deploymentId  Labels stamped onto the Service selector so traffic
+ *                      routes to this deployment's pods.
+ * @param framework     Drives the container port (nginx=80, node=4000, ...).
+ * @param customDomainHosts  Active custom-domain hostnames to bake into the
+ *                           Ingress rules on first creation. Ignored on
+ *                           subsequent calls (Ingress already exists); custom-
+ *                           domain add/remove at runtime goes through
+ *                           `applyCustomDomainsToIngress`.
  */
 export async function applyProjectStableRouting(
   projectId: string,
   slug: string,
   deploymentId: string,
-  framework: string
+  framework: string,
+  customDomainHosts?: string[]
 ): Promise<{ url: string }> {
   const containerPort = frameworkPort(framework);
   const host = `${slug}.${APPS_BASE_DOMAIN}`;
@@ -300,6 +310,11 @@ export async function applyProjectStableRouting(
       projectId,
       namespace: APPS_NAMESPACE,
       host,
+      // Bake active custom domains in on first creation so they're routable
+      // the moment the stable Ingress is born. Subsequent add/remove goes
+      // through applyCustomDomainsToIngress (read-modify-write on the
+      // existing Ingress).
+      extraHosts: customDomainHosts,
     });
     try {
       await createIngress(APPS_NAMESPACE, ingressManifest);
@@ -325,4 +340,116 @@ export async function teardownProjectStableRouting(projectId: string): Promise<v
     deleteIngress(APPS_NAMESPACE, name),
     deleteService(APPS_NAMESPACE, name),
   ]);
+}
+
+// ─── Custom domains (user-owned hostnames) ─────────────────────────────────
+//
+// Custom domains attach user-owned hostnames (e.g. myapp.com) to a project's
+// existing stable Service — no new Service or Deployment is needed, just an
+// extra `rules[]` entry per hostname on the stable Ingress. nginx routes by
+// Host header so the same backend serves both the project-stable URL and any
+// number of custom domains.
+//
+// See manifests.ts `ProjectStableIngressInput.extraHosts` for how the rules
+// are shaped, and apps/control-plane/src/cloudflare/tunnel.ts for the CF
+// Tunnel side (cloudflared also needs a Public Hostname rule per custom
+// domain, handled separately at the route layer).
+
+/**
+ * Rebuild the stable Ingress's rules[] with `[stableHost, ...hosts]`,
+ * preserving everything else (labels, annotations, ingressClassName).
+ *
+ * Read-modify-write so we don't blow away fields other controllers may have
+ * added. If the Ingress doesn't exist yet (caller hit "verify" before the
+ * first deploy succeeded), this is a no-op logged at info level — the
+ * Ingress gets created on the first successful deploy with the custom
+ * domains already in extraHosts via backfill.
+ *
+ * Safe to call with an empty `hosts` array — restores stable-only routing.
+ *
+ * @param projectId  Matches the resource name (`app-<projectId>-stable`).
+ * @param slug       Used to derive the stable host (`<slug>.<base>`).
+ * @param hosts      Custom-domain hostnames to add (besides the stable host).
+ *                   Pass an empty array to clear all extras.
+ */
+export async function applyCustomDomainsToIngress(
+  projectId: string,
+  slug: string,
+  hosts: string[]
+): Promise<void> {
+  const stableIngressName = `app-${projectId}-stable`;
+  const stableHost = `${slug}.${APPS_BASE_DOMAIN}`;
+
+  const existing = await getIngress(APPS_NAMESPACE, stableIngressName);
+  if (!existing) {
+    // First deploy hasn't succeeded yet — the stable Ingress doesn't exist.
+    // When it's eventually created by `applyProjectStableRouting`, that call
+    // reads the project's customDomains from the DB via the control-plane
+    // caller, so they're baked into the initial rules[] already. Nothing
+    // to patch here.
+    console.info(
+      `[deploy-orchestrator] applyCustomDomainsToIngress: stable Ingress ${stableIngressName} not found — will be created on first deploy with custom domains baked in`
+    );
+    return;
+  }
+
+  // Rebuild rules: stable host always first, then each custom domain. Dedup
+  // defensively — caller should already dedupe but a stray duplicate would
+  // produce a confusing Ingress spec.
+  const seenHosts = new Set<string>([stableHost]);
+  const rules: NonNullable<typeof existing.spec>['rules'] = [
+    {
+      host: stableHost,
+      http: {
+        paths: [
+          {
+            path: '/',
+            pathType: 'Prefix' as const,
+            backend: {
+              service: { name: `app-${projectId}-stable`, port: { number: 80 } },
+            },
+          },
+        ],
+      },
+    },
+  ];
+  for (const h of hosts) {
+    if (!h || seenHosts.has(h)) continue;
+    seenHosts.add(h);
+    rules.push({
+      host: h,
+      http: {
+        paths: [
+          {
+            path: '/',
+            pathType: 'Prefix' as const,
+            backend: {
+              service: { name: `app-${projectId}-stable`, port: { number: 80 } },
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  const patched = {
+    ...existing,
+    spec: {
+      ...(existing.spec ?? {}),
+      ingressClassName: existing.spec?.ingressClassName ?? 'nginx',
+      rules,
+    },
+  };
+  try {
+    await replaceIngress(APPS_NAMESPACE, stableIngressName, patched);
+    console.log(
+      `[deploy-orchestrator] patched stable Ingress ${stableIngressName}: ${rules.length} host rule(s)`
+    );
+  } catch (err) {
+    console.error(
+      `[deploy-orchestrator] replaceIngress(stable) failed for project ${projectId}:`,
+      err
+    );
+    throw err;
+  }
 }

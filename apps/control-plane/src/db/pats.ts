@@ -1,5 +1,5 @@
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 import type { PatScope, PersonalAccessToken } from '@web-deploy/shared-types';
 
 const db = new Database({ dir: './data/pats', language: 'ts' });

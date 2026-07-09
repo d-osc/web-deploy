@@ -1,5 +1,5 @@
-import { div, h1, p, form, input, button, label, select, option, span } from 'elit/el';
-import { createState, reactive, bindValue, computed } from 'elit/state';
+import { div, h1, p, form, input, button, label, select, option, span } from '@elitjs/el';
+import { createState, reactive, bindValue, computed } from '@elitjs/state';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
 import { GitHubRepoPicker } from '../components/GitHubRepoPicker.ts';

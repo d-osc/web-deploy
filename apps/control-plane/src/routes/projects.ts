@@ -1,5 +1,5 @@
-import { type ServerRouter, type ServerRouteContext } from 'elit/server';
-import type { Project, ProjectListResponse, ProjectUpdateRequest, ApiError, Engine } from '@web-deploy/shared-types';
+import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
+import type { Project, ProjectListResponse, ProjectUpdateRequest, ApiError, Engine, User } from '@web-deploy/shared-types';
 import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
 import { listProjects, saveProjects } from '../db/projects.ts';
 import {
@@ -28,6 +28,9 @@ import { findStripPrefix, extractPackageJsonScripts, detectFrameworkFromZip, det
 import { inspectGitRepo, friendlyGitError } from '../uploads/git-scan.ts';
 import { slugify, uniqueSlug } from '../projects/slug.ts';
 import { ensureProjectDnsRecord, deleteProjectDnsRecord } from '../cloudflare/dns.ts';
+import { removeTunnelHostnameRule } from '../cloudflare/tunnel.ts';
+import { getProjectCloudflareCreds, getProjectCloudflareSummary } from '../cloudflare/user-cf.ts';
+import { getUser } from '../db/users.ts';
 
 function badRequest(ctx: ServerRouteContext, message: string): void {
   const body: ApiError = { error: 'bad_request', message };
@@ -138,25 +141,41 @@ const ALLOWED_ENGINES: Engine[] = [
 ];
 
 /**
- * Stamp the project-stable URL onto a Project before serializing for API
- * responses. The URL is derivable from projectId + APPS_BASE_DOMAIN (the
- * control plane env var), so we don't persist it — every response computes
- * it on the fly. Keep this consistent with
- * `projectStableUrl()` in deploy-orchestrator.
+ * Stamp the project-stable URL + per-project CF resolution onto a Project
+ * before serializing for API responses.
  *
- * HTTPS scheme is hardcoded — Cloudflare terminates TLS at its edge. No port
- * suffix — the public DNS resolves to CF Edge which serves 443.
+ *   - `stableUrl` is derivable from slug + APPS_BASE_DOMAIN (the control plane
+ *     env var), so we don't persist it — every response computes it on the
+ *     fly. Keep this consistent with `projectStableUrl()` in
+ *     deploy-orchestrator. HTTPS scheme is hardcoded — Cloudflare terminates
+ *     TLS at its edge. No port suffix — public DNS resolves to CF Edge which
+ *     serves 443.
+ *   - `cloudflare` is the per-project CF resolution result — `{ selected?,
+ *     available, platformDefault? }`. `selected` is the account/tunnel this
+ *     project's custom domains route through (resolved from
+ *     `cloudflareAccountId` + owner's accounts + platform-default fallback).
+ *     `available` is the owner's accounts for the picker dropdown.
+ *     Collaborators see the CNAME target via `selected.cnameTarget` without
+ *     needing their own CF.
+ *
+ * Async because of the User lookup. All 5 serialisation call sites await it.
+ *
+ * Defensive: legacy projects without a slug (created before slug rollout,
+ * and not yet backfilled on this boot) get a fallback to the projectId so
+ * the API doesn't 500. Projects without ownerId (legacy, not yet claimed)
+ * get `cloudflare: { selected: undefined, available: [], platformDefault }`
+ * — they can't have custom domains anyway.
  */
-function withStableUrl(project: Project): Project {
+async function withStableUrl(project: Project, ownerCache?: Map<string, User>): Promise<Project> {
   const base = process.env.APPS_BASE_DOMAIN;
   if (!base) throw new Error('APPS_BASE_DOMAIN env var is required');
-  // Defensive: legacy projects without a slug (created before slug rollout,
-  // and not yet backfilled on this boot) get a fallback to the projectId so
-  // the API doesn't 500. The boot-time backfill in db/projects.ts writes
-  // slug onto every project record, so this branch is only hit between
-  // server start and the first backfill completion.
   const hostSegment = project.slug ?? project.id;
-  return { ...project, stableUrl: `https://${hostSegment}.${base}/` };
+  const cloudflare = await getProjectCloudflareSummary(project, ownerCache);
+  return {
+    ...project,
+    stableUrl: `https://${hostSegment}.${base}/`,
+    cloudflare,
+  };
 }
 
 /**
@@ -368,8 +387,19 @@ function validateUpdate(body: ProjectUpdateRequest | undefined): string | null {
   }
   const keys = Object.keys(body);
   for (const k of keys) {
-    if (!['name', 'framework', 'engine', 'engineVersion', 'branch', 'repo'].includes(k)) {
-      return `unknown field "${k}" — only name, framework, engine, engineVersion, branch, repo are mutable`;
+    if (!['name', 'framework', 'engine', 'engineVersion', 'branch', 'repo', 'cloudflareAccountId'].includes(k)) {
+      return `unknown field "${k}" — only name, framework, engine, engineVersion, branch, repo, cloudflareAccountId are mutable`;
+    }
+  }
+  // cloudflareAccountId sync validation: must be string, null, or undefined.
+  // Async validation (UUID ownership check) happens in the handler after we
+  // have `existing.ownerId` loaded.
+  if (body.cloudflareAccountId !== undefined) {
+    if (body.cloudflareAccountId !== null && typeof body.cloudflareAccountId !== 'string') {
+      return 'cloudflareAccountId must be a string, null, or omitted';
+    }
+    if (typeof body.cloudflareAccountId === 'string' && !body.cloudflareAccountId.trim()) {
+      return 'cloudflareAccountId must be a non-empty string when set';
     }
   }
   return null;
@@ -392,8 +422,19 @@ export function registerProjectRoutes(api: ServerRouter): void {
             view.ids?.has(p.id) ||
             (p.ownerId ? p.ownerId === user.id : false)
         );
+    // Preload distinct owners into a per-request cache so `withStableUrl`'s
+    // User lookup doesn't become N×M reads on the list endpoint (each
+    // project would otherwise re-fetch its owner to enumerate accounts).
+    const ownerIds = [...new Set(projects.map((p) => p.ownerId).filter((id): id is string => Boolean(id)))];
+    const ownerCache = new Map<string, User>();
+    await Promise.all(
+      ownerIds.map(async (id) => {
+        const u = await getUser(id);
+        if (u) ownerCache.set(id, u);
+      })
+    );
     const response: ProjectListResponse = {
-      projects: projects.map(withStableUrl),
+      projects: await Promise.all(projects.map((p) => withStableUrl(p, ownerCache))),
     };
     ctx.res.json(response);
   });
@@ -525,7 +566,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.create:', err));
-    ctx.res.json(withStableUrl(project), 201);
+    ctx.res.json(await withStableUrl(project), 201);
   });
 
   // ─── Zip upload ────────────────────────────────────────────────────────
@@ -919,7 +960,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     // Lazy backfill for zip projects created before the scripts-editor
     // feature. Returns the project unchanged for non-zip projects.
     const withScripts = await backfillScriptsIfMissing(project);
-    ctx.res.json(withStableUrl(withScripts));
+    ctx.res.json(await withStableUrl(withScripts));
   });
 
   api.patch('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -954,6 +995,42 @@ export function registerProjectRoutes(api: ServerRouter): void {
       patchedEngineVersion = existing.engineVersion ?? DEFAULT_ENGINE_VERSION[patchedEngine];
     }
 
+    // Resolve cloudflareAccountId (M7.6). Sync validation already done in
+    // validateUpdate (string|null|undefined); async ownership check now —
+    // UUID must be in the project owner's cloudflareAccounts. The sentinel
+    // 'platform-default' is always accepted (will fall back gracefully at
+    // runtime if the operator didn't configure env). null clears the
+    // binding (also falls back to platform default).
+    let patchedCloudflareAccountId: string | undefined = existing.cloudflareAccountId;
+    let cfBindingChanged = false;
+    if (body!.cloudflareAccountId !== undefined) {
+      const requested = body!.cloudflareAccountId;
+      if (requested === null) {
+        patchedCloudflareAccountId = undefined;
+        cfBindingChanged = true;
+      } else if (requested === 'platform-default') {
+        patchedCloudflareAccountId = 'platform-default';
+        cfBindingChanged = true;
+      } else {
+        // UUID — must exist in owner's accounts.
+        if (!existing.ownerId) {
+          badRequest(ctx, 'Cannot bind CF account: project has no owner.');
+          return;
+        }
+        const owner = await getUser(existing.ownerId);
+        const match = (owner?.cloudflareAccounts ?? []).find((a) => a.id === requested);
+        if (!match) {
+          badRequest(
+            ctx,
+            `cloudflareAccountId "${requested}" is not in the project owner's CF accounts. Add it in /settings first or use 'platform-default'.`
+          );
+          return;
+        }
+        patchedCloudflareAccountId = requested;
+        cfBindingChanged = true;
+      }
+    }
+
     const updated: Project = {
       ...existing,
       name: body!.name?.trim() ?? existing.name,
@@ -965,6 +1042,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
         repo: body!.repo?.trim() ?? existing.gitSource.repo,
         branch: body!.branch?.trim() ?? existing.gitSource.branch,
       },
+      cloudflareAccountId: patchedCloudflareAccountId,
     };
     const nextProjects = projects.map((p) => (p.id === id ? updated : p));
     await saveProjects(nextProjects);
@@ -975,6 +1053,24 @@ export function registerProjectRoutes(api: ServerRouter): void {
     if (body!.engineVersion !== undefined) fieldsChanged.push('engineVersion');
     if (body!.branch !== undefined) fieldsChanged.push('branch');
     if (body!.repo !== undefined) fieldsChanged.push('repo');
+    if (cfBindingChanged) fieldsChanged.push('cloudflareAccountId');
+
+    // Dedicated audit event for the CF binding change — carries the old +
+    // new value so reviewers can see what was selected.
+    if (cfBindingChanged) {
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'project.cloudflare.binding.set',
+        projectId: id,
+        metadata: {
+          from: existing.cloudflareAccountId ?? null,
+          to: updated.cloudflareAccountId ?? null,
+        },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] project.cloudflare.binding.set:', err));
+    }
+
     void appendEvent({
       actorUserId: user.id,
       actorUsername: user.username,
@@ -1008,7 +1104,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
         body!.repo && `repo=${body!.repo}`,
       ].filter(Boolean).join(', ') || 'no-op'}`
     );
-    ctx.res.json(withStableUrl(updated));
+    ctx.res.json(await withStableUrl(updated));
   });
 
   // ─── Scripts override ─────────────────────────────────────────────────
@@ -1099,7 +1195,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     console.log(
       `[projects] scripts updated for ${id}: ${Object.keys(sanitizedScripts).length} scripts, start=${startScript}, build=${buildScript ?? '(skip)'}, install=${installScript ?? '(default)'}`
     );
-    ctx.res.json(withStableUrl(updated));
+    ctx.res.json(await withStableUrl(updated));
   });
 
   api.put('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -1169,7 +1265,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
       metadata: { method: 'PUT', name: updated.name, framework: updated.framework, engine: updated.engine },
       ipAddress: clientIp(ctx.req),
     }).catch((err) => console.error('[audit] project.update (PUT):', err));
-    ctx.res.json(withStableUrl(updated));
+    ctx.res.json(await withStableUrl(updated));
   });
 
   api.delete('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -1195,6 +1291,33 @@ export function registerProjectRoutes(api: ServerRouter): void {
       void deleteProjectDnsRecord(existing.slug).catch((err) =>
         console.error(`[projects] deleteProjectDnsRecord ${existing.slug}:`, err)
       );
+    }
+
+    // Remove CF Tunnel Public Hostname rules for every custom domain attached
+    // to this project — on the OWNER's tunnel (per-user, not the shared
+    // operator tunnel). The Ingress Host rules are torn down by
+    // teardownProjectStableRouting below (it deletes the whole Ingress, which
+    // covers all hostnames — stable + custom — in one shot). Tunnel rules
+    // are per-hostname so we have to iterate. Best-effort; orphaned tunnel
+    // rules don't break anything (the user's CNAME going away means DNS
+    // stops resolving here), but leaving them accumulates cruft.
+    //
+    // The resolved CF account (M7.6: project.cloudflareAccountId → owner's
+    // account or platform default) may be missing — bound account removed
+    // or platform-default env not configured. In that case skip CF cleanup;
+    // the tunnel was already torn down server-side, so its rules are gone.
+    const projectCreds = await getProjectCloudflareCreds(existing);
+    if (projectCreds) {
+      for (const d of existing.customDomains ?? []) {
+        void removeTunnelHostnameRule(
+          projectCreds.apiToken,
+          projectCreds.accountId,
+          projectCreds.tunnelId,
+          d.hostname
+        ).catch((err) =>
+          console.error(`[projects] removeTunnelHostnameRule ${d.hostname}:`, err)
+        );
+      }
     }
 
     const summary = await cascadeDeleteProject(id);
@@ -1299,7 +1422,10 @@ async function cascadeDeleteProject(projectId: string): Promise<CascadeSummary> 
       );
     });
 
-  // (BYO custom domains feature removed — no per-domain cert cleanup needed.)
+  // (Custom-domain tunnel rules are removed upstream in the DELETE handler
+  // before this runs — see the loop in api.delete('/api/projects/:id'). The
+  // Ingress Host rules are dropped by teardownProjectStableRouting below
+  // since it deletes the whole Ingress object covering all hostnames.)
 
   await deleteEnvVarsByProject(projectId);
   await deleteVcsToken(projectId);

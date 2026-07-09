@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 import type { ProjectMember, ProjectMemberRole } from '@web-deploy/shared-types';
 
 const db = new Database({ dir: './data/project-members', language: 'ts' });

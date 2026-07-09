@@ -1,5 +1,5 @@
-import { div, h1, p, button } from 'elit/el';
-import { createState, reactive } from 'elit/state';
+import { div, h1, p, button } from '@elitjs/el';
+import { createState, reactive } from '@elitjs/state';
 import { router } from '../router.ts';
 import { api } from '../api/client.ts';
 import type { Project } from '@web-deploy/shared-types';

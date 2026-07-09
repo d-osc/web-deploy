@@ -3,6 +3,7 @@ import {
   h1,
   h2,
   p,
+  a,
   button,
   input,
   form,
@@ -12,13 +13,15 @@ import {
   strong,
   code,
   label,
-} from 'elit/el';
-import { createState, reactive, bindValue, bindChecked } from 'elit/state';
+} from '@elitjs/el';
+import { computed, createState, reactive, bindValue, bindChecked } from '@elitjs/state';
 import type {
   Invitation,
   PatScope,
   PersonalAccessToken,
   PatCreateResponse,
+  CloudflareAccountSummary,
+  PlatformCloudflareStatus,
 } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
 import {
@@ -37,9 +40,19 @@ type InviteState =
   | { kind: 'ready'; invitations: Invitation[] }
   | { kind: 'error'; message: string };
 
+type CfState =
+  | { kind: 'loading' }
+  | {
+      kind: 'ready';
+      accounts: CloudflareAccountSummary[];
+      platformDefault: PlatformCloudflareStatus | null;
+    }
+  | { kind: 'error'; message: string };
+
 export function SettingsPage() {
   const pats = createState<PatState>({ kind: 'loading' });
   const invites = createState<InviteState>({ kind: 'loading' });
+  const cf = createState<CfState>({ kind: 'loading' });
 
   // New-PAT form state
   const newPatName = createState('');
@@ -81,6 +94,37 @@ export function SettingsPage() {
   const claiming = createState(false);
   const claimMessage = createState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
+  // Cloudflare multi-account state. cfBusy gates all CF mutations (Add, Set
+  // Default, Remove) — single-flight keeps the model simple and matches the
+  // rest of this page's pattern. cfFormError only surfaces add errors;
+  // per-row mutations fall back to alert() on failure.
+  const newCfLabel = createState('');
+  const newCfApiToken = createState('');
+  // Toggle: "create a new tunnel" (default) vs "adopt an existing tunnel".
+  // When on, the form shows Tunnel ID + Tunnel Secret inputs and the submit
+  // sends them along with the API token; the backend validates the tunnel
+  // exists under the resolved CF account before adopting it.
+  const useExistingTunnel = createState(false);
+  const newCfTunnelId = createState('');
+  const newCfTunnelSecret = createState('');
+  const cfBusy = createState(false);
+  const rotatingSecret = createState(false);
+  const cfFormError = createState('');
+  // Last successful rotation result, so we can show "Rotated secret for
+  // {name} ({cnameTarget})" inline beneath the button. Cleared on the next
+  // mutate (add account / rotate again / toggle adopt).
+  const cfRotateResult = createState<{ tunnelName: string; cnameTarget: string } | null>(null);
+  // Drives the Rotate button's disabled state. Reactive over three sources:
+  // rotatingSecret (block re-clicks), API token + Tunnel ID (both required
+  // server-side for CF to authorize + locate the tunnel). Re-computes
+  // whenever any of them change, so the button enables/disables live as
+  // the user types in either field above it.
+  const rotateButtonDisabled = computed(
+    [rotatingSecret, newCfApiToken, newCfTunnelId],
+    (busy, token, tunnelId) =>
+      busy || !token.trim() || !tunnelId.trim()
+  );
+
   async function reloadPats() {
     pats.value = { kind: 'loading' };
     try {
@@ -98,6 +142,157 @@ export function SettingsPage() {
       invites.value = { kind: 'ready', invitations };
     } catch (err) {
       invites.value = { kind: 'error', message: (err as Error).message };
+    }
+  }
+
+  async function reloadCloudflare() {
+    cf.value = { kind: 'loading' };
+    try {
+      // Parallel fetch — the two endpoints are independent and there's no
+      // reason to serialize them. If platform-default fetch fails (e.g. server
+      // older than M7.6 and the route 404s), we still surface accounts.
+      const [accounts, platformDefault] = await Promise.all([
+        api.listCloudflareAccounts(),
+        api.getPlatformDefaultCloudflare().catch(() => null),
+      ]);
+      cf.value = { kind: 'ready', accounts, platformDefault };
+    } catch (err) {
+      cf.value = { kind: 'error', message: (err as Error).message };
+    }
+  }
+
+  async function onAddCloudflareAccount(e: Event) {
+    e.preventDefault();
+    if (cfBusy.value || !newCfApiToken.value.trim()) return;
+    // When the adopt toggle is on, require BOTH fields. The server also
+    // enforces this, but failing client-side avoids the round-trip and
+    // keeps the form state in sync with what we're about to send.
+    const adoptTunnel = useExistingTunnel.value;
+    if (
+      adoptTunnel &&
+      (!newCfTunnelId.value.trim() || !newCfTunnelSecret.value.trim())
+    ) {
+      cfFormError.value = 'Both Tunnel ID and Tunnel Secret are required when adopting an existing tunnel.';
+      return;
+    }
+    cfBusy.value = true;
+    cfFormError.value = '';
+    try {
+      await api.addCloudflareAccount(
+        newCfApiToken.value.trim(),
+        newCfLabel.value.trim(),
+        adoptTunnel
+          ? {
+              tunnelId: newCfTunnelId.value.trim(),
+              tunnelSecret: newCfTunnelSecret.value.trim(),
+            }
+          : undefined
+      );
+      newCfApiToken.value = '';
+      newCfLabel.value = '';
+      newCfTunnelId.value = '';
+      newCfTunnelSecret.value = '';
+      useExistingTunnel.value = false;
+      cfRotateResult.value = null;
+      await reloadCloudflare();
+    } catch (err) {
+      cfFormError.value = err instanceof ApiError ? err.message : String(err);
+    } finally {
+      cfBusy.value = false;
+    }
+  }
+
+  async function onSetDefaultAccount(id: string, label: string) {
+    if (cfBusy.value) return;
+    cfBusy.value = true;
+    try {
+      await api.updateCloudflareAccount(id, { isDefault: true });
+      await reloadCloudflare();
+    } catch (err) {
+      alert(
+        `Could not set "${label}" as default: ${err instanceof ApiError ? err.message : String(err)}`
+      );
+    } finally {
+      cfBusy.value = false;
+    }
+  }
+
+  /**
+   * "I lost my tunnel secret" helper for the adopt-tunnel form. Calls the
+   * platform to rotate the secret on CF's side via PATCH on
+   * /cfd_tunnel/:id, then fills the new value into the Secret field so the
+   * user can immediately proceed with Add.
+   *
+   * Destructive: the prior secret stops working within ~30s — any
+   * cloudflared connector currently using this tunnel will disconnect and
+   * must be re-provisioned. We confirm that explicitly before firing.
+   *
+   * Disabled (in the UI) until the user has filled both the API token and
+   * the Tunnel ID — those are the two values CF needs to authorize + locate
+   * the tunnel. Doesn't consume the Secret field.
+   */
+  async function onRotateTunnelSecret() {
+    if (rotatingSecret.value) return;
+    const apiToken = newCfApiToken.value.trim();
+    const tunnelId = newCfTunnelId.value.trim();
+    if (!apiToken || !tunnelId) {
+      cfFormError.value =
+        'Paste your API token and Tunnel ID first, then rotate.';
+      return;
+    }
+    // Identify the tunnel by hostname (CNAME target = derived from ID) so
+    // the user can verify they're about to rotate the right one. CF-side
+    // tunnel name isn't available pre-confirm without an extra round-trip;
+    // the derived hostname is the same identifier shown everywhere else
+    // in the app (accountToSummary), so it's recognizable.
+    const cnameTarget = `${tunnelId}.cfargotunnel.com`;
+    const confirmed = window.confirm(
+      `Rotate this tunnel's secret?\n\n` +
+        `Tunnel ID: ${tunnelId.slice(0, 8)}…\n` +
+        `Hostname:  ${cnameTarget}\n\n` +
+        `Cloudflare will mint a new secret and the OLD one will stop working within ~30 seconds. ` +
+        `Any cloudflared connector currently using this tunnel (including one you may already be running) ` +
+        `will disconnect and must be re-provisioned with the new token.\n\n` +
+        `Continue?`
+    );
+    if (!confirmed) return;
+    rotatingSecret.value = true;
+    cfFormError.value = '';
+    cfRotateResult.value = null;
+    try {
+      const result = await api.rotateCloudflareTunnelSecret(apiToken, tunnelId);
+      newCfTunnelSecret.value = result.tunnelSecret;
+      cfRotateResult.value = {
+        tunnelName: result.tunnelName,
+        cnameTarget: result.cnameTarget,
+      };
+      cfFormError.value = '';
+    } catch (err) {
+      cfFormError.value = err instanceof ApiError ? err.message : String(err);
+    } finally {
+      rotatingSecret.value = false;
+    }
+  }
+
+  async function onRemoveCloudflareAccount(id: string, label: string) {
+    // Cascade: removing an account flips every owned project bound to it
+    // back to platform-default (or undefined) AND resets their custom domains
+    // to pending — destructive, so confirm every time even when zero
+    // projects are bound (the tunnel + Deployment are still torn down).
+    if (
+      !confirm(
+        `Remove the Cloudflare account "${label}"? Its tunnel is deleted and every project bound to it flips back to the platform default — custom domains on those projects will need re-verifying.`
+      )
+    )
+      return;
+    cfBusy.value = true;
+    try {
+      await api.removeCloudflareAccount(id);
+      await reloadCloudflare();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      cfBusy.value = false;
     }
   }
 
@@ -184,12 +379,259 @@ export function SettingsPage() {
 
   reloadPats();
   reloadInvites();
+  reloadCloudflare();
 
   return div(
     { className: 'container' },
     div(
       { className: 'page__header' },
       h1({ className: 'page__title' }, 'Settings')
+    ),
+    // ─── Cloudflare accounts (multi-account, M7.6) ────────────────────────
+    // Each connected CF account gets its own cloudflared Deployment and tunnel.
+    // Projects can bind to any one of them (or fall back to the platform
+    // default). The add + remove + set-default mutations require a `write`
+    // PAT scope server-side — plain-JWT-only users see the panel but can't
+    // mutate. Removing an account cascades: bound projects flip to the
+    // platform default and their domains reset to pending.
+    div(
+      { className: 'panel' },
+      h2({ className: 'panel__title' }, 'Cloudflare accounts'),
+      p(
+        { className: 'muted' },
+        'Connect one or more Cloudflare accounts so custom domains on your projects can route through dedicated tunnels. Tokens are stored encrypted and only used to manage their respective tunnels.'
+      ),
+      reactive(cf, (s) => {
+        if (s.kind === 'loading') return p({ className: 'muted' }, 'Loading…');
+        if (s.kind === 'error') return p({ className: 'form__error' }, s.message);
+        return div(
+          // Platform-default info row — only shown when the operator has
+          // configured the fallback CF account via .env. Lets users know
+          // their projects will keep working even if they have no account.
+          s.platformDefault
+            ? div(
+                { className: 'cf-platform-default' },
+                strong('Platform default: '),
+                span(
+                  { className: 'muted' },
+                  `configured by operator — available to all your projects. CNAME target `,
+                  code(s.platformDefault.cnameTarget)
+                )
+              )
+            : div(),
+          // Accounts list. Empty list is fine — projects fall back to the
+          // platform default when configured; otherwise the project page
+          // surfaces a "connect an account first" CTA.
+          s.accounts.length === 0
+            ? p(
+                { className: 'muted' },
+                s.platformDefault
+                  ? 'No personal accounts added. Add one if you want custom domains on zones the platform default can’t reach.'
+                  : 'No accounts added yet. Add one below to enable custom domains on your projects.'
+              )
+            : ul(
+                { className: 'cf-account-list' },
+                ...s.accounts.map((acct) =>
+                  li(
+                    { className: 'cf-account-row' },
+                    div(
+                      { className: 'cf-account-row__meta' },
+                      div(
+                        strong(acct.label || 'Untitled account'),
+                        acct.isDefault
+                          ? span({ className: 'cf-default-badge' }, 'Default')
+                          : span()
+                      ),
+                      div(
+                        { className: 'cf-account-row__ids' },
+                        span(
+                          { className: 'muted' },
+                          'Account ',
+                          code(shortenId(acct.accountId))
+                        ),
+                        span(
+                          { className: 'muted' },
+                          ' · Tunnel ',
+                          code(shortenId(acct.tunnelId))
+                        ),
+                        span(
+                          { className: 'muted' },
+                          ' · CNAME ',
+                          code(acct.cnameTarget)
+                        )
+                      )
+                    ),
+                    div(
+                      { className: 'cf-account-row__actions' },
+                      acct.isDefault
+                        ? span({ className: 'muted' }, 'Default')
+                        : reactive(cfBusy, (b) =>
+                            button(
+                              {
+                                className: 'btn btn--sm',
+                                onclick: () =>
+                                  onSetDefaultAccount(acct.id, acct.label),
+                                disabled: b,
+                              },
+                              'Set as default'
+                            )
+                          ),
+                      reactive(cfBusy, (b) =>
+                        button(
+                          {
+                            className: 'btn btn--sm btn--danger',
+                            onclick: () =>
+                              onRemoveCloudflareAccount(acct.id, acct.label),
+                            disabled: b,
+                          },
+                          'Remove'
+                        )
+                      )
+                    )
+                  )
+                )
+              ),
+          // Add-account form. Always rendered at the bottom so users can
+          // add a second (third, ...) account without losing the existing
+          // list. Scope help text mirrors the permissions the backend
+          // actually exercises (token verify, tunnel create/delete/ingress
+          // patch, zone read for accountId fallback).
+          form(
+            { onsubmit: onAddCloudflareAccount, className: 'cf-form' },
+            p(
+              { className: 'muted' },
+              'Token needs these permissions: ',
+              strong('Account → Cloudflare Tunnel → Edit'),
+              ', ',
+              strong('Zone → Zone → Read'),
+              ', ',
+              strong('User → Memberships → Read'),
+              '. Create one at ',
+              a(
+                {
+                  href: 'https://dash.cloudflare.com/profile/api-tokens',
+                  target: '_blank',
+                  rel: 'noreferrer',
+                },
+                'Cloudflare dashboard'
+              ),
+              '.'
+            ),
+            input({
+              type: 'text',
+              placeholder: 'Label (e.g. Personal, Work production)',
+              autocomplete: 'off',
+              ...bindValue(newCfLabel),
+            }),
+            input({
+              type: 'password',
+              placeholder: 'Cloudflare API token',
+              autocomplete: 'off',
+              ...bindValue(newCfApiToken),
+              onchange: () => {
+                // Editing the token invalidates any prior rotate result —
+                // they may now be looking at a different CF account entirely.
+                cfRotateResult.value = null;
+              },
+            }),
+            // Toggle: "use an existing tunnel" vs "let platform create one".
+            // Off by default — most users want a fresh tunnel. Adopt path
+            // is for users who already operate a tunnel for other services
+            // and want this platform to share it instead of running a
+            // duplicate connector.
+            label(
+              { className: 'cf-adopt-toggle' },
+              input({
+                type: 'checkbox',
+                checked: useExistingTunnel.value,
+                onchange: (e: Event) => {
+                  useExistingTunnel.value = (e.target as HTMLInputElement).checked;
+                  cfRotateResult.value = null;
+                },
+              }),
+              span('Use an existing tunnel (advanced)')
+            ),
+            reactive(useExistingTunnel, (on) =>
+              on
+                ? div(
+                    { className: 'cf-adopt-fields' },
+                    p(
+                      { className: 'muted' },
+                      'For tunnels you already run elsewhere. Find the Tunnel ID in the CF dashboard under ',
+                      strong('Zero Trust → Networks → Tunnels'),
+                      '; the Tunnel Secret (64 hex chars) is in the cloudflared config. If you can’t find it, fill in your API token + Tunnel ID above and click ',
+                      strong('Rotate at Cloudflare'),
+                      ' below to mint a fresh one.'
+                    ),
+                    input({
+                      type: 'text',
+                      placeholder: 'Existing Tunnel ID (UUID)',
+                      autocomplete: 'off',
+                      ...bindValue(newCfTunnelId),
+                      onchange: () => {
+                        // Different Tunnel ID → prior rotate result no longer applies.
+                        cfRotateResult.value = null;
+                      },
+                    }),
+                    input({
+                      type: 'password',
+                      placeholder: 'Tunnel Secret (64 hex chars)',
+                      autocomplete: 'off',
+                      ...bindValue(newCfTunnelSecret),
+                    }),
+                    // "I lost my secret" escape hatch. Disabled until the
+                    // user has filled both the API token (lives in the
+                    // outer form) and the Tunnel ID. Destructive — handler
+                    // window.confirm()s before hitting the API.
+                    reactive(rotateButtonDisabled, (disabled) =>
+                      button(
+                        {
+                          type: 'button',
+                          className: 'btn btn--ghost cf-rotate-btn',
+                          disabled,
+                          onclick: () => {
+                            void onRotateTunnelSecret();
+                          },
+                        },
+                        rotatingSecret.value ? 'Rotating…' : 'Rotate at Cloudflare'
+                      )
+                    ),
+                    p(
+                      { className: 'muted cf-rotate-hint' },
+                      'Destructive: the old secret stops working within ~30s. Any cloudflared connector using this tunnel must be re-provisioned with the new token.'
+                    ),
+                    // Success acknowledgement. Shows the CF-side tunnel name
+                    // + derived hostname so the user can verify the rotate
+                    // hit the right tunnel. Cleared on next mutate.
+                    reactive(cfRotateResult, (r) =>
+                      r
+                        ? p(
+                            { className: 'cf-rotate-success' },
+                            'Rotated secret for ',
+                            strong(r.tunnelName),
+                            ' (',
+                            code(r.cnameTarget),
+                            '). Pasted into the Secret field above — click ',
+                            strong('Add account'),
+                            ' to finish.'
+                          )
+                        : div()
+                    )
+                  )
+                : div()
+            ),
+            reactive(cfFormError, (e) =>
+              e ? p({ className: 'form__error' }, e) : div()
+            ),
+            reactive(cfBusy, (b) =>
+              button(
+                { type: 'submit', disabled: b, className: 'btn btn--primary' },
+                b ? 'Adding…' : 'Add account'
+              )
+            )
+          )
+        );
+      })
     ),
     // ─── Pending invitations ────────────────────────────────────────────────
     div(
@@ -417,6 +859,17 @@ function fmtDate(iso: string): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+/**
+ * Truncate a UUID-shaped id for display — CF account + tunnel ids are 32+ hex
+ * chars and would dominate the row if rendered whole. The full id is always
+ * available in the underlying record (and on the audit log); the shorten is
+ * purely cosmetic.
+ */
+function shortenId(id: string): string {
+  if (id.length <= 12) return id;
+  return `${id.slice(0, 8)}…`;
 }
 
 /**

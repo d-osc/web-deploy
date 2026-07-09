@@ -2,7 +2,7 @@
 // module-load time. ES module imports evaluate in source order, so this
 // runs before anything below.
 import './load-env.ts';
-import { ServerRouter } from 'elit/server';
+import { ServerRouter } from '@elitjs/server';
 import './raw-body-patch.ts';
 import { cors } from './middleware/cors.ts';
 import { logger } from './middleware/logger.ts';
@@ -18,6 +18,8 @@ import { registerProjectMemberRoutes } from './routes/project-members.ts';
 import { registerInvitationRoutes } from './routes/invitations.ts';
 import { registerAuditLogRoutes } from './routes/audit-log.ts';
 import { registerProjectRoutes } from './routes/projects.ts';
+import { registerCustomDomainRoutes } from './routes/custom-domains.ts';
+import { registerUserCloudflareRoutes } from './routes/user-cloudflare.ts';
 import { registerDeploymentRoutes } from './routes/deployments.ts';
 import { registerEnvVarRoutes } from './routes/env-vars.ts';
 import { registerWebhookRoutes } from './routes/webhooks.ts';
@@ -28,9 +30,15 @@ import { registerGitlabReposRoutes } from './routes/gitlab-repos.ts';
 import { registerBitbucketReposRoutes } from './routes/bitbucket-repos.ts';
 import { registerZipUploadsRoutes } from './routes/zip-uploads.ts';
 import { resumeInflightDeployments } from './build-pipeline.ts';
-import { backfillProjectSlugs, listProjects } from './db/projects.ts';
+import {
+  backfillProjectSlugs,
+  backfillCustomDomainsToPending,
+  backfillProjectCloudflareBinding,
+  resolveMigratedProjectCloudflareBinding,
+  listProjects,
+} from './db/projects.ts';
 import { backfillProjectDnsRecords } from './cloudflare/dns.ts';
-import { hasAnyAdmin } from './db/users.ts';
+import { hasAnyAdmin, getUser, migrateUserCloudflareToAccounts } from './db/users.ts';
 
 export const api = new ServerRouter();
 
@@ -50,6 +58,8 @@ registerProjectMemberRoutes(api);
 registerInvitationRoutes(api);
 registerAuditLogRoutes(api);
 registerProjectRoutes(api);
+registerCustomDomainRoutes(api);
+registerUserCloudflareRoutes(api);
 registerDeploymentRoutes(api);
 registerEnvVarRoutes(api);
 registerWebhookRoutes(api);
@@ -60,17 +70,49 @@ registerGitlabReposRoutes(api);
 registerBitbucketReposRoutes(api);
 registerZipUploadsRoutes(api);
 
-// Backfill the slug field on any legacy projects (created before slug shipped)
-// BEFORE resumeInflightDeployments attaches pollers — otherwise the first
-// poller to fire `applyProjectStableRouting` could see a missing slug and
-// create the stable Ingress with the wrong (projectId) host. Chained with
-// .then() so order is guaranteed without blocking server boot on either call.
+// Boot chain — order-sensitive migrations + backfills. Chained with .then()
+// so order is guaranteed without blocking server boot on any single call.
 //
-// Also runs backfillProjectDnsRecords after slugs are stable — ensures every
-// project has an explicit CF DNS record for `<slug>.<zone>` (so deleting a
-// project makes its URL NXDOMAIN instead of just 404'ing). Order matters:
-// DNS backfill needs slugs assigned first.
-void backfillProjectSlugs()
+// 1. migrateUserCloudflareToAccounts — M7.6 one-shot: converts each user's
+//    pre-refactor single-account CF fields into the new cloudflareAccounts[]
+//    array shape. MUST run first so account UUIDs exist before projects try
+//    to bind to them. Idempotent via data shape (users with cloudflareAccounts
+//    are skipped).
+// 2. backfillProjectCloudflareBinding — marks projects needing binding via the
+//    M76_MARKER on their custom domains (separate from the M7.5 marker so both
+//    migrations are independently idempotent).
+// 3. resolveMigratedProjectCloudflareBinding — stamps project.cloudflareAccountId
+//    = '<owner-first-account-id>' for every project carrying the marker. Needs
+//    the owner-lookup closure because db/projects.ts is dependency-free (no
+//    User imports).
+// 4. backfillCustomDomainsToPending — M7.5: flips domains wired to the old
+//    shared operator tunnel back to `pending` with a reconnect message.
+//    Idempotent via M75_MARKER. Runs after the M7.6 binding resolvers so any
+//    subsequent code that reads customDomains sees the migrated shape.
+// 5. backfillProjectSlugs — assigns slugs to legacy projects (pre-slug field).
+//    Runs before resumeInflightDeployments attaches pollers — otherwise the
+//    first poller could see a missing slug and create the stable Ingress with
+//    the wrong (projectId) host.
+// 6. backfillProjectDnsRecords — ensures every project has an explicit CF DNS
+//    record for `<slug>.<zone>` (deleting a project NXDOMAINs instead of 404).
+//    Needs slugs assigned first.
+//
+// resumeInflightDeployments runs last in .finally() — once data is shaped, the
+// build-pipeline pollers can safely re-attach.
+void migrateUserCloudflareToAccounts()
+  .catch((err) => console.error('[server] migrateUserCloudflareToAccounts failed:', err))
+  .then(() => backfillProjectCloudflareBinding())
+  .catch((err) => console.error('[server] backfillProjectCloudflareBinding failed:', err))
+  .then(() =>
+    resolveMigratedProjectCloudflareBinding(async (ownerId: string): Promise<string | null> => {
+      const owner = await getUser(ownerId);
+      return owner?.cloudflareAccounts?.[0]?.id ?? null;
+    })
+  )
+  .catch((err) => console.error('[server] resolveMigratedProjectCloudflareBinding failed:', err))
+  .then(() => backfillCustomDomainsToPending())
+  .catch((err) => console.error('[server] backfill custom domains failed:', err))
+  .then(() => backfillProjectSlugs())
   .then(() => listProjects())
   .then((projects) =>
     backfillProjectDnsRecords(

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 import type {
   Invitation,
   InvitationStatus,

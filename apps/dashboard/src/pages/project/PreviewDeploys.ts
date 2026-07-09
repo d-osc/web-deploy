@@ -1,6 +1,6 @@
-import { div, h2, p, button, input } from 'elit/el';
-import { reactive, createState } from 'elit/state';
-import type { VNode } from 'elit';
+import { div, h2, p, button, input } from '@elitjs/el';
+import { reactive, createState } from '@elitjs/state';
+import type { VNode } from '@elitjs/core';
 import type { VcsTokenStatus } from '@web-deploy/shared-types';
 import { api } from '../../api/client.ts';
 

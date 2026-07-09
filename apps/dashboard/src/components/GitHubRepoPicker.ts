@@ -1,6 +1,6 @@
-import { div, p, input, button, span, a, h2 } from 'elit/el';
-import { reactive, createState, bindValue, computed } from 'elit/state';
-import type { VNode } from 'elit';
+import { div, p, input, button, span, a, h2 } from '@elitjs/el';
+import { reactive, createState, bindValue, computed } from '@elitjs/state';
+import type { VNode } from '@elitjs/core';
 import type { GitHubRepo } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
 

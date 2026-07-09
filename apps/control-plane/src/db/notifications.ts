@@ -1,4 +1,4 @@
-import { Database } from 'elit/database';
+import { Database } from '@elitjs/database';
 
 interface StoredNotificationConfig {
   projectId: string;
