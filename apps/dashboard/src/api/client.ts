@@ -319,7 +319,12 @@ export const api = {
     }),
   updateCloudflareAccount: (
     id: string,
-    patch: { label?: string; isDefault?: boolean }
+    patch: {
+      label?: string;
+      apiToken?: string;
+      tunnelId?: string;
+      tunnelSecret?: string;
+    }
   ) =>
     apiFetch<CloudflareAccountSummary>(`/api/me/cloudflare/accounts/${id}`, {
       method: 'PATCH',

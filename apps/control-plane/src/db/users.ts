@@ -176,9 +176,9 @@ async function writeAll(users: User[]): Promise<void> {
  * boots are no-ops. Saves once at the end if any user was migrated.
  *
  * The migrated entry carries a fresh UUID (`id`), label `'Migrated'`,
- * `isDefault: true`, and copies the encrypted apiToken + tunnelSecret
- * verbatim (no re-encryption — the AES key is the same). The five old
- * fields are cleared (`undefined`) on the migrated user.
+ * and copies the encrypted apiToken + tunnelSecret verbatim (no
+ * re-encryption — the AES key is the same). The five old fields are
+ * cleared (`undefined`) on the migrated user.
  *
  * Runs BEFORE `backfillCustomDomainsToPending` in the boot chain so the
  * latter can stamp `project.cloudflareAccountId = '<migrated-uuid>'` for
@@ -216,7 +216,6 @@ export async function migrateUserCloudflareToAccounts(): Promise<void> {
           tunnelId: cloudflareTunnelId!,
           tunnelSecret: cloudflareTunnelSecret!,
           connectedAt: cloudflareConnectedAt ?? new Date().toISOString(),
-          isDefault: true,
         },
       ],
     };

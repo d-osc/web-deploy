@@ -5880,5 +5880,31 @@ export const events = [
       "success": true
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "70431bae-23a4-4f34-bd28-4430d1f69c45",
+    "timestamp": "2026-07-09T12:15:29.795Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "user.cloudflare.account.update",
+    "targetResourceId": "948cb595-9a7c-4d67-bb6b-a7e14294b4ef",
+    "metadata": {
+      "accountId": "58ac8e42a9972577ef21bfb3ff9811f1",
+      "label": "idevcoder.com"
+    },
+    "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "50b296b9-dec2-4c4a-84dd-e3aeab85ddaf",
+    "timestamp": "2026-07-09T12:16:06.731Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "user.cloudflare.account.update",
+    "targetResourceId": "948cb595-9a7c-4d67-bb6b-a7e14294b4ef",
+    "metadata": {
+      "accountId": "58ac8e42a9972577ef21bfb3ff9811f1",
+      "label": "idevcoder.com"
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];

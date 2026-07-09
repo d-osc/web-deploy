@@ -1126,7 +1126,7 @@ export function SettingsPage(props: { projectId: string }): VNode {
                         option({
                           value: acct.id,
                           selected: current === acct.id,
-                        }, `${acct.label || 'Untitled account'}${acct.isDefault ? ' (default)' : ''} — ${acct.cnameTarget}`)
+                        }, `${acct.label || 'Untitled account'} — ${acct.cnameTarget}`)
                       );
                     }
                     return select(

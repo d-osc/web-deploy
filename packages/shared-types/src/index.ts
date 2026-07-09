@@ -1020,13 +1020,17 @@ export interface User {
    * Replaced the M7.5 single-account fields (cloudflareApiToken, etc.) in
    * M7.6 — a user can now connect multiple CF accounts (e.g. personal +
    * work), and a boot-time migration converts any pre-M7.6 single-account
-   * state to a single entry here with `isDefault: true` and `label: 'Migrated'`.
+   * state to a single entry here with `label: 'Migrated'`.
    *
-   * Exactly one entry per user has `isDefault: true` (the first one added
-   * auto-defaults; subsequent adds default to false; removing the default
-   * promotes the next remaining). NEVER returned with `apiToken` or
-   * `tunnelSecret` populated — the route layer projects to
-   * `CloudflareAccountSummary` before serializing.
+   * No per-account "default" flag: the platform-default CF account (sourced
+   * from `.env`) is THE default for every project whose
+   * `cloudflareAccountId` is undefined or `'platform-default'`. User-added
+   * accounts are explicit per-project bindings only — the user picks one
+   * in project settings when they want that project's custom domains to
+   * route through their own tunnel instead of the platform default.
+   *
+   * NEVER returned with `apiToken` or `tunnelSecret` populated — the route
+   * layer projects to `CloudflareAccountSummary` before serializing.
    */
   cloudflareAccounts?: CloudflareAccount[];
 }
@@ -1059,12 +1063,6 @@ export interface CloudflareAccount {
   tunnelSecret: string;
   /** ISO timestamp of when this account was connected. */
   connectedAt: string;
-  /**
-   * Exactly one entry per user has `isDefault: true`. Used as the default
-   * value for new projects the user creates (if they don't explicitly pick).
-   * Flipping this on one account clears it on all others for the same user.
-   */
-  isDefault: boolean;
 }
 
 /**
@@ -1080,7 +1078,6 @@ export interface CloudflareAccountSummary {
   tunnelId: string;
   /** `<tunnelId>.cfargotunnel.com` — what users CNAME their custom domain at. */
   cnameTarget: string;
-  isDefault: boolean;
 }
 
 /**
@@ -1600,7 +1597,6 @@ export type AuditAction =
   // per-user CF Tunnel lifecycle
   | 'user.cloudflare.account.add'
   | 'user.cloudflare.account.remove'
-  | 'user.cloudflare.account.default'
   | 'user.cloudflare.account.update'
   | 'user.cloudflare.tunnel.rotate'
   | 'project.cloudflare.binding.set'

@@ -55,6 +55,7 @@ import {
   createSecret,
   deleteSecret,
   getSecret,
+  replaceSecret,
   type DeploymentStatusSnapshot,
 } from '@web-deploy/k8s-client';
 import { getUser, patchUser } from '../db/users.ts';
@@ -517,7 +518,6 @@ function accountToSummary(account: CloudflareAccount): CloudflareAccountSummary 
     accountId: account.accountId,
     tunnelId: account.tunnelId,
     cnameTarget: `${account.tunnelId}.cfargotunnel.com`,
-    isDefault: account.isDefault,
   };
 }
 
@@ -534,8 +534,9 @@ function accountToSummary(account: CloudflareAccount): CloudflareAccountSummary 
  * Prevents orphan tunnels when a user pastes a second token for the same
  * CF account.
  *
- * First account auto-defaults (`isDefault: true`); subsequent adds inherit
- * `isDefault: false`. Use `setUserDefaultCloudflareAccount` to switch.
+ * No "default" concept on user accounts — the platform default (env) is
+ * THE default for any project without an explicit binding. User accounts
+ * exist only as explicit per-project bindings via `Project.cloudflareAccountId`.
  *
  * `existingTunnel` (optional): when provided, the platform adopts the user's
  * pre-existing tunnel instead of creating a new one. We validate the tunnel
@@ -639,8 +640,8 @@ export async function addCloudflareAccount(
     throw new Error(`Failed to start cloudflared connector: ${(err as Error).message.slice(0, 200)}`);
   }
 
-  // 7. Build the account record + persist. Auto-default if this is the
-  // user's first account; otherwise flip any prior default off.
+  // 7. Build the account record + persist. No default-flag bookkeeping —
+  // the platform default is sourced from .env, not per-user state.
   const now = new Date().toISOString();
   const newAccount: CloudflareAccount = {
     id: userAccountId,
@@ -650,7 +651,6 @@ export async function addCloudflareAccount(
     tunnelId,
     tunnelSecret: encrypt(tunnelSecret),
     connectedAt: now,
-    isDefault: (user.cloudflareAccounts ?? []).length === 0,
   };
   const nextAccounts = [...(user.cloudflareAccounts ?? []), newAccount];
   await patchUser(userId, { cloudflareAccounts: nextAccounts });
@@ -669,8 +669,7 @@ export async function addCloudflareAccount(
  *      a "Bound CF account removed" message.
  *   2. Delete the CF tunnel (best-effort).
  *   3. Delete the cloudflared Deployment + Secret (idempotent).
- *   4. Filter the account out of `user.cloudflareAccounts`. If it was the
- *      default and other accounts remain, promote the first remaining.
+ *   4. Filter the account out of `user.cloudflareAccounts`.
  *
  * Idempotent: no-op if the account id isn't in the user's list.
  */
@@ -694,11 +693,8 @@ export async function removeCloudflareAccount(userId: string, accountId: string)
     console.error(`[cloudflare/user-cf] removeDeployment for user ${userId.slice(0, 8)} account ${accountId.slice(0, 8)}:`, err)
   );
 
-  // 4. Filter account out + promote new default if needed.
+  // 4. Filter account out.
   const remaining = (user.cloudflareAccounts ?? []).filter((a) => a.id !== accountId);
-  if (existing.isDefault && remaining.length > 0 && !remaining.some((a) => a.isDefault)) {
-    remaining[0]!.isDefault = true;
-  }
   await patchUser(userId, { cloudflareAccounts: remaining });
 
   console.log(
@@ -707,44 +703,150 @@ export async function removeCloudflareAccount(userId: string, accountId: string)
 }
 
 /**
- * Update a CF account entry. Currently supports label + isDefault. When
- * isDefault is set true, all other accounts for the same user flip to false.
- * When set false, no-op (we can't have zero defaults if any accounts exist;
- * caller must pick a different one to be default first).
+ * Update fields on an existing CF account. All fields are optional in the
+ * patch — only those present are applied; absent fields keep their current
+ * value. Returns the updated public summary.
+ *
+ * Field-by-field handling:
+ *
+ *   - `label`: free-form text, trimmed; empty falls back to existing (no
+ *     silent clear). No CF or k8s side effects.
+ *
+ *   - `apiToken`: must be ≥16 chars (sanity), must verify active against
+ *     CF's /user/tokens/verify, AND must resolve to the SAME CF account
+ *     as the existing record (cross-account swap is a different operation
+ *     — caller should remove + re-add). When valid, the encrypted value
+ *     is replaced. No k8s side effect (TUNNEL_TOKEN doesn't include the
+ *     apiToken — only the control-plane uses it for CF API calls).
+ *
+ *   - `tunnelId`: if changed (different from existing), the new tunnel
+ *     must exist under the account (verified via lookupTunnel). Combined
+ *     with the (possibly new) tunnelSecret to regenerate TUNNEL_TOKEN,
+ *     replace the k8s Secret, and restart the cloudflared Deployment so
+ *     the connector re-pulls config under the new tunnel.
+ *
+ *   - `tunnelSecret`: must be 64 hex chars (32 bytes — CF's format).
+ *     Regenerates TUNNEL_TOKEN + replaces Secret + restarts Deployment,
+ *     same as tunnelId.
+ *
+ * If BOTH tunnelId and tunnelSecret are provided, they're applied as a
+ * unit (new tunnel + new secret). If only one is provided, the other
+ * retains its current value but TUNNEL_TOKEN is still regenerated from
+ * the (id, secret) pair after the patch is applied.
  */
 export async function updateCloudflareAccount(
   userId: string,
-  accountId: string,
-  patch: { label?: string; isDefault?: boolean }
+  accountUuid: string,
+  patch: { label?: string; apiToken?: string; tunnelId?: string; tunnelSecret?: string }
 ): Promise<CloudflareAccountSummary> {
   const user = await getUser(userId);
   if (!user) throw new Error('User not found.');
   const accounts = user.cloudflareAccounts ?? [];
-  const idx = accounts.findIndex((a) => a.id === accountId);
+  const idx = accounts.findIndex((a) => a.id === accountUuid);
   if (idx === -1) throw new Error('CF account not found.');
+  const existing = accounts[idx]!;
 
-  const next = accounts.map((a, i) => {
-    if (i === idx) {
-      return {
-        ...a,
-        label: patch.label !== undefined ? patch.label.trim() || a.label : a.label,
-        isDefault: patch.isDefault !== undefined ? Boolean(patch.isDefault) : a.isDefault,
-      };
-    }
-    // Flip siblings to non-default only when this one is being set true.
-    if (patch.isDefault === true) {
-      return { ...a, isDefault: false };
-    }
-    return a;
-  });
-
-  // Reject clearing the default if it'd leave zero defaults.
-  if (patch.isDefault === false && next.length > 0 && !next.some((a) => a.isDefault)) {
-    throw new Error('Cannot clear the default account — pick another one to be default first.');
+  // ─── Label (cosmetic, no validation beyond trim) ─────────────────────
+  let nextLabel = existing.label;
+  if (patch.label !== undefined) {
+    nextLabel = patch.label.trim() || existing.label;
   }
 
+  // ─── API token (re-validate + same-account check) ────────────────────
+  let nextApiTokenEnc = existing.apiToken;
+  let plainApiTokenForSubsequentChecks: string | null = null;
+  if (patch.apiToken !== undefined && patch.apiToken.trim()) {
+    const newToken = patch.apiToken.trim();
+    if (newToken.length < 16) {
+      throw new Error('CF API token looks invalid (too short).');
+    }
+    await verifyApiToken(newToken);
+    const resolvedAccountId = await resolveAccountIdFromToken(newToken);
+    if (resolvedAccountId !== existing.accountId) {
+      throw new Error(
+        `The new API token belongs to a different CF account (${resolvedAccountId.slice(0, 8)}). To switch accounts, remove this one and add the new one separately.`
+      );
+    }
+    plainApiTokenForSubsequentChecks = newToken;
+    nextApiTokenEnc = encrypt(newToken);
+  }
+
+  // ─── Tunnel ID + secret (validate, possibly regenerate TUNNEL_TOKEN) ─
+  let nextTunnelId = existing.tunnelId;
+  let nextTunnelSecretEnc = existing.tunnelSecret;
+  let tunnelConfigChanged = false;
+
+  const incomingTunnelId = patch.tunnelId !== undefined ? patch.tunnelId.trim() : null;
+  const incomingTunnelSecret = patch.tunnelSecret !== undefined ? patch.tunnelSecret.trim() : null;
+
+  if (incomingTunnelId || incomingTunnelSecret) {
+    // Shape-check the secret if provided — 64 hex chars is CF's format.
+    if (incomingTunnelSecret && !/^[0-9a-fA-F]{64}$/.test(incomingTunnelSecret)) {
+      throw new Error(
+        'Tunnel Secret must be 64 hex characters (32 bytes). Find it in the CF dashboard under Tunnels → your tunnel → Rotate, or in the cloudflared connector config.'
+      );
+    }
+
+    // Effective new values: incoming if provided, else retain existing.
+    const effectiveTunnelId = incomingTunnelId ?? existing.tunnelId;
+    const effectiveTunnelSecret = incomingTunnelSecret ?? decrypt(existing.tunnelSecret);
+
+    // If the tunnel ID actually changed, validate the new tunnel exists
+    // under the account. Same-id-with-new-secret is a rotation — no
+    // existence check needed (we'd be re-checking what we already know).
+    if (effectiveTunnelId !== existing.tunnelId) {
+      const tokenForLookup = plainApiTokenForSubsequentChecks ?? decrypt(existing.apiToken);
+      await lookupTunnel(tokenForLookup, existing.accountId, effectiveTunnelId);
+    }
+
+    nextTunnelId = effectiveTunnelId;
+    nextTunnelSecretEnc = encrypt(effectiveTunnelSecret);
+    tunnelConfigChanged = true;
+  }
+
+  // ─── Build the updated record ────────────────────────────────────────
+  const updatedAccount: CloudflareAccount = {
+    ...existing,
+    label: nextLabel,
+    apiToken: nextApiTokenEnc,
+    tunnelId: nextTunnelId,
+    tunnelSecret: nextTunnelSecretEnc,
+  };
+
+  // ─── k8s side-effect: regenerate TUNNEL_TOKEN + restart pod ──────────
+  // Only when the tunnel ID or secret changed. API-token-only changes
+  // don't affect TUNNEL_TOKEN (accountId is enforced constant above; the
+  // token itself isn't part of the cloudflared connector payload).
+  if (tunnelConfigChanged) {
+    const newDerivedToken = deriveTunnelToken(
+      existing.accountId,
+      nextTunnelId,
+      decrypt(nextTunnelSecretEnc)
+    );
+    const sName = secretName(userId, accountUuid);
+    const dName = deploymentName(userId, accountUuid);
+    try {
+      await replaceSecret(NAMESPACE, sName, buildSecretManifest(userId, accountUuid, newDerivedToken));
+      await restartDeployment(NAMESPACE, dName);
+      console.log(
+        `[cloudflare/user-cf] user ${userId.slice(0, 8)} account ${accountUuid.slice(0, 8)}: tunnel config updated — Secret replaced + Deployment restarted`
+      );
+    } catch (err) {
+      // The DB write below still goes through so the user record reflects
+      // what was requested; the connector will pick up the new tunnel on
+      // its next successful restart. Surface the k8s error so the operator
+      // can investigate, but don't roll back the cred update — that would
+      // leave the user unable to re-edit until the next boot.
+      console.error(
+        `[cloudflare/user-cf] failed to apply new tunnel config to k8s for user ${userId.slice(0, 8)} account ${accountUuid.slice(0, 8)}:`,
+        err
+      );
+    }
+  }
+
+  const next = accounts.map((a, i) => (i === idx ? updatedAccount : a));
   await patchUser(userId, { cloudflareAccounts: next });
-  return accountToSummary(next[idx]!);
+  return accountToSummary(updatedAccount);
 }
 
 /**

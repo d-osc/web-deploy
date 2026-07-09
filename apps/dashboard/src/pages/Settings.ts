@@ -94,12 +94,29 @@ export function SettingsPage() {
   const claiming = createState(false);
   const claimMessage = createState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
-  // Cloudflare multi-account state. cfBusy gates all CF mutations (Add, Set
-  // Default, Remove) — single-flight keeps the model simple and matches the
-  // rest of this page's pattern. cfFormError only surfaces add errors;
+  // Cloudflare multi-account state. cfBusy gates all CF mutations (Add,
+  // Edit-label, Remove) — single-flight keeps the model simple and matches
+  // the rest of this page's pattern. cfFormError only surfaces add errors;
   // per-row mutations fall back to alert() on failure.
   const newCfLabel = createState('');
   const newCfApiToken = createState('');
+  // Inline edit-account state. Only one account is editable at a time —
+  // editingAccountId holds the in-flight account's id (or null); the row's
+  // markup switches between view (label + IDs + Edit/Remove) and edit
+  // (full form with label + apiToken + tunnelId + tunnelSecret inputs +
+  // Save/Cancel) by reactive-comparing acct.id against editingAccountId.
+  //
+  // Seeding rules per field:
+  //   - editingLabel, editingTunnelId: seeded with current values so the
+  //     user can tweak instead of retyping.
+  //   - editingApiToken, editingTunnelSecret: ALWAYS seeded empty (server
+  //     never returns decrypted secrets; we couldn't pre-fill even if we
+  //     wanted to). Empty on Save means "leave unchanged".
+  const editingAccountId = createState<string | null>(null);
+  const editingLabel = createState('');
+  const editingApiToken = createState('');
+  const editingTunnelId = createState('');
+  const editingTunnelSecret = createState('');
   // Toggle: "create a new tunnel" (default) vs "adopt an existing tunnel".
   // When on, the form shows Tunnel ID + Tunnel Secret inputs and the submit
   // sends them along with the API token; the backend validates the tunnel
@@ -202,21 +219,6 @@ export function SettingsPage() {
     }
   }
 
-  async function onSetDefaultAccount(id: string, label: string) {
-    if (cfBusy.value) return;
-    cfBusy.value = true;
-    try {
-      await api.updateCloudflareAccount(id, { isDefault: true });
-      await reloadCloudflare();
-    } catch (err) {
-      alert(
-        `Could not set "${label}" as default: ${err instanceof ApiError ? err.message : String(err)}`
-      );
-    } finally {
-      cfBusy.value = false;
-    }
-  }
-
   /**
    * "I lost my tunnel secret" helper for the adopt-tunnel form. Calls the
    * platform to rotate the secret on CF's side via PATCH on
@@ -288,6 +290,102 @@ export function SettingsPage() {
     cfBusy.value = true;
     try {
       await api.removeCloudflareAccount(id);
+      // If the in-flight edit was on this account, bail out of edit mode
+      // since the row is going away.
+      if (editingAccountId.value === id) {
+        editingAccountId.value = null;
+        editingLabel.value = '';
+        editingApiToken.value = '';
+        editingTunnelId.value = '';
+        editingTunnelSecret.value = '';
+      }
+      await reloadCloudflare();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      cfBusy.value = false;
+    }
+  }
+
+  /**
+   * Inline edit-account flow. Seeds editable-non-secret fields (label +
+   * tunnelId) with their current values; secret fields (apiToken +
+   * tunnelSecret) start empty — the user only fills them when rotating.
+   * Sets editingAccountId so only this row swaps to edit mode.
+   */
+  function onStartEditAccount(acct: CloudflareAccountSummary) {
+    if (cfBusy.value) return;
+    editingAccountId.value = acct.id;
+    editingLabel.value = acct.label || '';
+    editingApiToken.value = '';
+    editingTunnelId.value = acct.tunnelId;
+    editingTunnelSecret.value = '';
+  }
+
+  function onCancelEditAccount() {
+    if (cfBusy.value) return;
+    editingAccountId.value = null;
+    editingLabel.value = '';
+    editingApiToken.value = '';
+    editingTunnelId.value = '';
+    editingTunnelSecret.value = '';
+  }
+
+  /**
+   * Save account edits. Builds a patch containing ONLY the fields that
+   * changed from the seeded values — the server treats absent fields as
+   * "leave unchanged". For secret fields (apiToken, tunnelSecret), an
+   * empty input is treated as unchanged (since we never seed them with
+   * the real value). For non-secret fields, we compare to the original
+   * to avoid sending no-op writes.
+   *
+   * Rejects (returns early, no API call) when:
+   *   - label is empty after trim (server would silently no-op, but we
+   *     catch client-side for snappier feedback)
+   *   - nothing actually changed from the original
+   */
+  async function onSaveEditAccount(acct: CloudflareAccountSummary) {
+    if (cfBusy.value) return;
+    const trimmedLabel = editingLabel.value.trim();
+    const trimmedTunnelId = editingTunnelId.value.trim();
+    const trimmedApiToken = editingApiToken.value.trim();
+    const trimmedTunnelSecret = editingTunnelSecret.value.trim();
+
+    if (!trimmedLabel) return; // server would no-op; catch client-side
+
+    const patch: {
+      label?: string;
+      apiToken?: string;
+      tunnelId?: string;
+      tunnelSecret?: string;
+    } = {};
+    if (trimmedLabel !== (acct.label || '')) patch.label = trimmedLabel;
+    if (trimmedTunnelId !== acct.tunnelId) patch.tunnelId = trimmedTunnelId;
+    // Secret fields: send only when user typed something. Empty = unchanged
+    // (the seeding is always empty for these, so a non-empty value here is
+    // always a real change).
+    if (trimmedApiToken) patch.apiToken = trimmedApiToken;
+    if (trimmedTunnelSecret) patch.tunnelSecret = trimmedTunnelSecret;
+
+    if (
+      patch.label === undefined &&
+      patch.apiToken === undefined &&
+      patch.tunnelId === undefined &&
+      patch.tunnelSecret === undefined
+    ) {
+      // Nothing changed — bail out of edit mode without a round-trip.
+      onCancelEditAccount();
+      return;
+    }
+
+    cfBusy.value = true;
+    try {
+      await api.updateCloudflareAccount(acct.id, patch);
+      editingAccountId.value = null;
+      editingLabel.value = '';
+      editingApiToken.value = '';
+      editingTunnelId.value = '';
+      editingTunnelSecret.value = '';
       await reloadCloudflare();
     } catch (err) {
       alert(err instanceof ApiError ? err.message : String(err));
@@ -433,14 +531,93 @@ export function SettingsPage() {
                 { className: 'cf-account-list' },
                 ...s.accounts.map((acct) =>
                   li(
-                    { className: 'cf-account-row' },
+                    { className: 'cf-account-row', key: acct.id },
                     div(
                       { className: 'cf-account-row__meta' },
-                      div(
-                        strong(acct.label || 'Untitled account'),
-                        acct.isDefault
-                          ? span({ className: 'cf-default-badge' }, 'Default')
-                          : span()
+                      // View/edit toggle is driven by editingAccountId: when
+                      // it matches this row's id we render the full edit
+                      // form (label + apiToken + tunnelId + tunnelSecret
+                      // inputs); otherwise we render the static strong(label).
+                      // The IDs row stays visible in both modes so the user
+                      // keeps context (which CF account + tunnel they're
+                      // editing).
+                      reactive(editingAccountId, (editingId) =>
+                        editingId === acct.id
+                          ? div(
+                              { className: 'cf-account-edit' },
+                              // Label — editable text, seeded with current.
+                              label(
+                                { className: 'cf-account-edit__field' },
+                                span({ className: 'cf-account-edit__label' }, 'Label'),
+                                input({
+                                  type: 'text',
+                                  className: 'cf-account-edit__input',
+                                  placeholder: 'Account label',
+                                  ...bindValue(editingLabel),
+                                })
+                              ),
+                              // API Token — password, never seeded (server
+                              // doesn't return decrypted). Empty = unchanged.
+                              label(
+                                { className: 'cf-account-edit__field' },
+                                span(
+                                  { className: 'cf-account-edit__label' },
+                                  'API Token',
+                                  span(
+                                    { className: 'cf-account-edit__hint muted' },
+                                    ' (leave blank to keep current)'
+                                  )
+                                ),
+                                input({
+                                  type: 'password',
+                                  className: 'cf-account-edit__input',
+                                  placeholder: 'New token (kept encrypted)',
+                                  autocomplete: 'off',
+                                  ...bindValue(editingApiToken),
+                                })
+                              ),
+                              // Tunnel ID — editable text, seeded with current.
+                              label(
+                                { className: 'cf-account-edit__field' },
+                                span(
+                                  { className: 'cf-account-edit__label' },
+                                  'Tunnel ID',
+                                  span(
+                                    { className: 'cf-account-edit__hint muted' },
+                                    ' (must exist under this CF account)'
+                                  )
+                                ),
+                                input({
+                                  type: 'text',
+                                  className: 'cf-account-edit__input',
+                                  placeholder: 'Tunnel UUID',
+                                  ...bindValue(editingTunnelId),
+                                })
+                              ),
+                              // Tunnel Secret — password, never seeded.
+                              // 64 hex chars (CF's format); server validates.
+                              label(
+                                { className: 'cf-account-edit__field' },
+                                span(
+                                  { className: 'cf-account-edit__label' },
+                                  'Tunnel Secret',
+                                  span(
+                                    { className: 'cf-account-edit__hint muted' },
+                                    ' (64 hex chars; leave blank to keep current)'
+                                  )
+                                ),
+                                input({
+                                  type: 'password',
+                                  className: 'cf-account-edit__input',
+                                  placeholder: '64 hex chars',
+                                  autocomplete: 'off',
+                                  ...bindValue(editingTunnelSecret),
+                                })
+                              )
+                            )
+                          : div(
+                              strong(acct.label || 'Untitled account')
+                            )
                       ),
                       div(
                         { className: 'cf-account-row__ids' },
@@ -463,29 +640,65 @@ export function SettingsPage() {
                     ),
                     div(
                       { className: 'cf-account-row__actions' },
-                      acct.isDefault
-                        ? span({ className: 'muted' }, 'Default')
-                        : reactive(cfBusy, (b) =>
-                            button(
-                              {
-                                className: 'btn btn--sm',
-                                onclick: () =>
-                                  onSetDefaultAccount(acct.id, acct.label),
-                                disabled: b,
-                              },
-                              'Set as default'
+                      reactive(editingAccountId, (editingId) =>
+                        editingId === acct.id
+                          ? // Edit mode: Save + Cancel. Save passes the full
+                            // acct object so the handler can diff each field
+                            // against its original value and send only what
+                            // actually changed.
+                            div(
+                              { className: 'cf-account-row__edit-actions' },
+                              reactive(cfBusy, (b) =>
+                                button(
+                                  {
+                                    className: 'btn btn--sm btn--primary',
+                                    onclick: () => onSaveEditAccount(acct),
+                                    disabled: b,
+                                  },
+                                  'Save'
+                                )
+                              ),
+                              reactive(cfBusy, (b) =>
+                                button(
+                                  {
+                                    className: 'btn btn--sm',
+                                    onclick: () => onCancelEditAccount(),
+                                    disabled: b,
+                                  },
+                                  'Cancel'
+                                )
+                              )
                             )
-                          ),
-                      reactive(cfBusy, (b) =>
-                        button(
-                          {
-                            className: 'btn btn--sm btn--danger',
-                            onclick: () =>
-                              onRemoveCloudflareAccount(acct.id, acct.label),
-                            disabled: b,
-                          },
-                          'Remove'
-                        )
+                          : // View mode: Edit + Remove. Edit seeds the form
+                            // with the account's current non-secret values
+                            // so the user can tweak without retyping.
+                            div(
+                              { className: 'cf-account-row__edit-actions' },
+                              reactive(cfBusy, (b) =>
+                                button(
+                                  {
+                                    className: 'btn btn--sm',
+                                    onclick: () => onStartEditAccount(acct),
+                                    disabled: b,
+                                  },
+                                  'Edit'
+                                )
+                              ),
+                              reactive(cfBusy, (b) =>
+                                button(
+                                  {
+                                    className: 'btn btn--sm btn--danger',
+                                    onclick: () =>
+                                      onRemoveCloudflareAccount(
+                                        acct.id,
+                                        acct.label
+                                      ),
+                                    disabled: b,
+                                  },
+                                  'Remove'
+                                )
+                              )
+                            )
                       )
                     )
                   )

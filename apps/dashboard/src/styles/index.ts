@@ -1033,7 +1033,7 @@ export function injectStyles() {
   // Cloudflare accounts card (M7.6 — multi-account). cf-form mirrors pat-form's
   // stack layout for the add-account form; cf-account-list + cf-account-row
   // lay out the list of existing accounts; cf-platform-default is the operator-
-  // fallback info row; cf-default-badge tags the isDefault account.
+  // fallback info row shown when the env-configured platform default is set.
   css.addClass('cf-form', {
     marginTop: '16px',
     display: 'flex',
@@ -1160,17 +1160,50 @@ export function injectStyles() {
     gap: '8px',
     flexShrink: '0',
   });
-  // isDefault badge — small green tag so users can spot the default at a
-  // glance without reading labels. Mirrors the success-badge palette.
-  css.addClass('cf-default-badge', {
-    display: 'inline-block',
-    padding: '2px 8px',
-    fontSize: '11px',
+  // Inline edit-form cluster on each CF account row. Wraps the Save/Cancel
+  // pair in edit mode OR the Edit/Remove pair in view mode — same layout
+  // either way so the row's height doesn't jump when toggling.
+  css.addClass('cf-account-row__edit-actions', {
+    display: 'flex',
+    gap: '6px',
+    flexWrap: 'wrap',
+  });
+  // Full edit form for a CF account row. Stacks four labeled fields
+  // (label, apiToken, tunnelId, tunnelSecret) vertically so all values
+  // are editable in one Save. Switches to a 2-column grid on wider
+  // viewports so the form doesn't dominate the row's height.
+  css.addClass('cf-account-edit', {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: '8px 12px',
+    flex: '1',
+    minWidth: '300px',
+    marginBottom: '4px',
+  });
+  css.addClass('cf-account-edit__field', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
+    minWidth: '0',
+  });
+  css.addClass('cf-account-edit__label', {
+    fontSize: '12px',
     fontWeight: '600',
-    color: '#1a7f37',
-    background: '#dafbe1',
-    borderRadius: '12px',
-    marginLeft: '8px',
+    color: '#555',
+  });
+  css.addClass('cf-account-edit__hint', {
+    fontWeight: '400',
+    fontSize: '11px',
+  });
+  css.addClass('cf-account-edit__input', {
+    width: '100%',
+    padding: '6px 10px',
+    fontSize: '13px',
+    fontFamily:
+      'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    border: '1px solid #ccc',
+    borderRadius: '4px',
+    minWidth: '0',
   });
   // Legacy cf-summary kept for the project Settings page where it may still
   // be referenced for the per-account summary block in the future.

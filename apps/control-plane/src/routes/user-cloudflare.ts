@@ -49,7 +49,7 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
   // hex chars (CF's tunnel-secret format).
   //
   // Dedup: rejects with 400 if the user already has an account for the same
-  // CF account ID. First account auto-defaults to isDefault: true.
+  // CF account ID.
   //
   // PAT-gated to 'write' — credential mutations are interactive-only from
   // the dashboard (or PATs explicitly scoped to write). Matches VCS-token
@@ -130,10 +130,20 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
   });
 
   // ─── PATCH /api/me/cloudflare/accounts/:id ────────────────────────────────
-  // Body: { label?: string, isDefault?: boolean }
-  // Updates the account. When isDefault=true, all other accounts for this
-  // user flip to false. When isDefault=false and account is currently the
-  // only default, server rejects (caller must pick a new default first).
+  // Body: { label?, apiToken?, tunnelId?, tunnelSecret? }
+  // All fields optional — only those present are applied. Absent fields
+  // keep their current value. Sensitive fields (apiToken, tunnelSecret)
+  // are sent as plaintext over TLS; server re-encrypts before persist.
+  //
+  // Validations (delegated to updateCloudflareAccount):
+  //   - apiToken: ≥16 chars, active per CF, resolves to SAME accountId as
+  //     existing record (cross-account swap rejected with clear message).
+  //   - tunnelId: if changed, must exist under the account (CF lookup).
+  //   - tunnelSecret: 64 hex chars (32 bytes — CF's format).
+  //
+  // k8s side-effect: when tunnelId or tunnelSecret changes, the cloudflared
+  // pod's Secret is replaced and the Deployment is restarted so the new
+  // TUNNEL_TOKEN is picked up.
   //
   // PAT-gated to 'write'.
   api.patch('/api/me/cloudflare/accounts/:id', async (ctx: ServerRouteContext) => {
@@ -142,8 +152,19 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
     if (!requirePatScope(ctx, 'write')) return;
 
     const accountId = ctx.params.id as string;
-    const body = ctx.body as { label?: unknown; isDefault?: unknown } | undefined;
-    const patch: { label?: string; isDefault?: boolean } = {};
+    const body = ctx.body as {
+      label?: unknown;
+      apiToken?: unknown;
+      tunnelId?: unknown;
+      tunnelSecret?: unknown;
+    } | undefined;
+    const patch: {
+      label?: string;
+      apiToken?: string;
+      tunnelId?: string;
+      tunnelSecret?: string;
+    } = {};
+
     if (body?.label !== undefined) {
       if (typeof body.label !== 'string') {
         badRequest(ctx, 'label must be a string.');
@@ -151,27 +172,57 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
       }
       patch.label = body.label;
     }
-    if (body?.isDefault !== undefined) {
-      if (typeof body.isDefault !== 'boolean') {
-        badRequest(ctx, 'isDefault must be a boolean.');
+    if (body?.apiToken !== undefined) {
+      if (typeof body.apiToken !== 'string') {
+        badRequest(ctx, 'apiToken must be a string.');
         return;
       }
-      patch.isDefault = body.isDefault;
+      patch.apiToken = body.apiToken;
     }
-    if (patch.label === undefined && patch.isDefault === undefined) {
-      badRequest(ctx, 'Nothing to update — send { label } or { isDefault }.');
+    if (body?.tunnelId !== undefined) {
+      if (typeof body.tunnelId !== 'string') {
+        badRequest(ctx, 'tunnelId must be a string.');
+        return;
+      }
+      patch.tunnelId = body.tunnelId;
+    }
+    if (body?.tunnelSecret !== undefined) {
+      if (typeof body.tunnelSecret !== 'string') {
+        badRequest(ctx, 'tunnelSecret must be a string.');
+        return;
+      }
+      patch.tunnelSecret = body.tunnelSecret;
+    }
+
+    if (
+      patch.label === undefined &&
+      patch.apiToken === undefined &&
+      patch.tunnelId === undefined &&
+      patch.tunnelSecret === undefined
+    ) {
+      badRequest(ctx, 'Nothing to update — send at least one of { label, apiToken, tunnelId, tunnelSecret }.');
       return;
     }
 
     try {
       const summary = await updateCloudflareAccount(user.id, accountId, patch);
 
+      // Audit which fields were touched (without leaking values — just booleans).
       void appendEvent({
         actorUserId: user.id,
         actorUsername: user.username,
-        action: patch.isDefault === true ? 'user.cloudflare.account.default' : 'user.cloudflare.account.update',
+        action: 'user.cloudflare.account.update',
         targetResourceId: summary.tunnelId,
-        metadata: { accountId: summary.accountId, label: summary.label, isDefault: summary.isDefault },
+        metadata: {
+          accountId: summary.accountId,
+          label: summary.label,
+          touched: {
+            label: patch.label !== undefined,
+            apiToken: patch.apiToken !== undefined,
+            tunnelId: patch.tunnelId !== undefined,
+            tunnelSecret: patch.tunnelSecret !== undefined,
+          },
+        },
         ipAddress: clientIp(ctx.req),
       }).catch((err) => console.error('[audit] user.cloudflare.account.update:', err));
 
@@ -186,8 +237,7 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
   // ─── DELETE /api/me/cloudflare/accounts/:id ───────────────────────────────
   // Cascades: bound projects flip to undefined (platform-default fallback)
   // + their custom domains to pending; CF tunnel + cloudflared Deployment +
-  // Secret deleted; account removed from user's list; if it was the default
-  // and others remain, the first remaining is promoted.
+  // Secret deleted; account removed from user's list.
   //
   // PAT-gated to 'write'. No body. 204 on success.
   api.delete('/api/me/cloudflare/accounts/:id', async (ctx: ServerRouteContext) => {
