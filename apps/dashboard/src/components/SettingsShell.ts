@@ -7,6 +7,7 @@ import { router } from '../router.ts';
 export type SettingsSectionKey =
   | 'cloudflare'
   | 'tokens'
+  | 'usage'
   | 'invitations'
   | 'admin';
 
@@ -15,9 +16,12 @@ export type SettingsSectionKey =
  * in the sidebar. The `key` matches the URL segment under `/settings/...`
  * (except `cloudflare`, which lives at the bare `/settings`).
  *
- * Why these four:
+ * Why these five:
  *   - cloudflare   — every user can connect CF accounts; most-visited tab.
  *   - tokens       — PAT management for CLI auth; second most-visited.
+ *   - usage        — per-user resource quotas (memory/CPU/disk/network).
+ *                    Visible to all users so they can self-diagnose a
+ *                    "quota_exceeded" deploy error without an admin's help.
  *   - invitations  — project invites; only interesting when pending, but
  *                    keeping it visible lets users self-serve declines
  *                    instead of guessing where the list went.
@@ -29,6 +33,7 @@ export type SettingsSectionKey =
 const SECTIONS: { key: SettingsSectionKey; label: string }[] = [
   { key: 'cloudflare', label: 'Cloudflare' },
   { key: 'tokens', label: 'Access Tokens' },
+  { key: 'usage', label: 'Usage' },
   { key: 'invitations', label: 'Invitations' },
   { key: 'admin', label: 'Admin' },
 ];

@@ -613,6 +613,23 @@ export interface Project {
    * dropdown + CNAME target + (when nothing's available) the CTA.
    */
   cloudflare?: ProjectCloudflareStatus;
+  /**
+   * Project-scoped resource ceilings. When absent, the owner's
+   * `User.resourceLimits` is used; if the owner has none either,
+   * `DEFAULT_RESOURCE_LIMITS` applies. Three-tier defaulting means existing
+   * projects (no field) keep their pre-change behavior automatically — no
+   * data migration needed.
+   *
+   * All fields are enforced at deploy time against THIS project only (no
+   * user-aggregate gate anymore). `maxNetworkBytesPerMonth` is part of the
+   * shape but NOT enforced at project scope — network is CF-account-
+   * attributed, not project-attributed. The field is ignored on read; the
+   * project Settings UI hides the network input.
+   *
+   * Edited via `PATCH /api/projects/:id` (owner or collaborator only).
+   * `null` from the client clears the override (back to inheriting owner's).
+   */
+  resourceLimits?: ResourceLimits;
 }
 
 /**
@@ -881,6 +898,17 @@ export interface ProjectUpdateRequest {
    * `project.cloudflare.binding.set`.
    */
   cloudflareAccountId?: string | null;
+  /**
+   * Project-scoped resource limits. Shape matches `ResourceLimits`. Each
+   * field is optional — send only the ones you want to override; the rest
+   * keep their current values. `null` clears the entire override (project
+   * re-inherits owner's limits). Omit entirely to leave limits unchanged.
+   *
+   * Validated server-side: each numeric field must be a positive finite
+   * number. `maxNetworkBytesPerMonth` is accepted (kept in shape) but
+   * ignored at project scope. Owner or collaborator only.
+   */
+  resourceLimits?: Partial<ResourceLimits> | null;
 }
 
 export interface DeploymentListResponse {
@@ -963,6 +991,166 @@ export interface LoginResponse {
   token: string;
 }
 
+// ─── Per-user resource quotas ──────────────────────────────────────────────
+
+/**
+ * Per-user resource ceilings. Applied to every user unless an admin sets an
+ * override via `PATCH /api/users/:id/resource-limits`. Two flavors of limit
+ * live in the same record:
+ *
+ *   - **Per-deploy caps** (`perDeploy*`): each deployment's K8s
+ *     `resources.limits` block is sized exactly from these. Every deploy for
+ *     a user gets the same cap — no per-project sizing in this iteration.
+ *   - **Aggregate ceilings** (`max*`): the sum across all the user's running
+ *     deploys cannot exceed these. Checked at deploy-create time.
+ *
+ * `maxDeployments` caps the count of running deploys. `maxDiskGi` is the
+ * total image storage across all the user's projects in Harbor.
+ * `maxNetworkBytesPerMonth` is the monthly egress ceiling reset by
+ * `resourceUsage.networkMonthAnchor`.
+ *
+ * Units:
+ *   - `*Mi` → mebibytes (`resources.limits.memory` format: `<n>Mi`)
+ *   - `*M`  → millicores (`resources.limits.cpu` format: `<n>m`)
+ *   - `*Gi` → gibibytes ( Harbor image storage )
+ *   - `maxNetworkBytesPerMonth` → raw bytes
+ */
+export interface ResourceLimits {
+  /**
+   * Per-deploy memory cap in MiB. Applied to every deployment via K8s
+   * `resources.limits.memory`. `null` = unlimited (the limits block is
+   * omitted; only a safe `requests` fallback is applied).
+   */
+  perDeployMemoryMi: number | null;
+  /**
+   * Per-deploy CPU cap in millicores. Same model as `perDeployMemoryMi` —
+   * `null` means no limits block.
+   */
+  perDeployCpuM: number | null;
+  /**
+   * Aggregate memory across all running deploys, in MiB. `null` = no
+   * aggregate ceiling (gate skips the check).
+   */
+  maxMemoryMi: number | null;
+  /** Aggregate CPU across all running deploys, in millicores. `null` = unlimited. */
+  maxCpuM: number | null;
+  /** Max number of concurrent running deploys. `null` = unlimited. */
+  maxDeployments: number | null;
+  /** Total image storage across all projects, in GiB. `null` = unlimited. */
+  maxDiskGi: number | null;
+  /** Monthly egress ceiling in bytes. Resets at `networkMonthAnchor`. `null` = unlimited. */
+  maxNetworkBytesPerMonth: number | null;
+}
+
+/**
+ * Persisted per-user resource-usage counters. Only network is stored —
+ * memory/CPU/disk usage is computed on demand from live deployment/project
+ * records (see `apps/control-plane/src/quotas/usage.ts`). Network is an
+ * accumulator fetched from Cloudflare Analytics, so it has to persist between
+ * reads.
+ *
+ * `networkMonthAnchor` is the ISO date that marks the start of the current
+ * billing month. On every read, if the calendar has rolled past one month
+ * from the anchor, the counter resets and the anchor advances — lazy reset,
+ * no cron job required.
+ */
+export interface ResourceUsage {
+  /** Egress bytes consumed since the current `networkMonthAnchor`. */
+  networkBytesThisMonth: number;
+  /**
+   * ISO date marking the start of the current billing month. Drives the
+   * lazy monthly reset: on read, if more than a month has elapsed, the
+   * counter resets and the anchor rolls forward.
+   */
+  networkMonthAnchor: string;
+  /** ISO timestamp of the last CF Analytics refresh. */
+  networkLastRefreshedAt?: string;
+  /**
+   * Latest memory snapshot from metrics-server, in MiB. Sum of every running
+   * pod owned by the user at the moment `actualMetricsAt` was stamped. This
+   * is "real" usage (RSS + page cache), distinct from the allocated ceiling
+   * (`count × perDeployMemoryMi`) that drives the deploy-time gate.
+   *
+   * Undefined until the first scraper tick lands. The dashboard falls back to
+   * showing "—" rather than 0 so users don't confuse "no data yet" with
+   * "actually idle".
+   */
+  actualMemoryMi?: number;
+  /** Latest CPU snapshot, millicores. Same model as `actualMemoryMi`. */
+  actualCpuM?: number;
+  /** ISO timestamp of the metrics-server snapshot. Drives "X min ago" UX. */
+  actualMetricsAt?: string;
+}
+
+/**
+ * Platform defaults applied to any user without an admin override. Picked to
+ * be generous enough for a hobby project but tight enough that a runaway
+ * user can't starve a shared k3d cluster.
+ */
+export const DEFAULT_RESOURCE_LIMITS: ResourceLimits = {
+  // per-deploy caps alias to aggregate maxes (no separate sizing knob —
+  // see `apps/control-plane/src/quotas/defaults.ts` docstring).
+  perDeployMemoryMi: 2048,
+  perDeployCpuM: 2000,
+  maxMemoryMi: 2048,
+  maxCpuM: 2000,
+  maxDeployments: 10,
+  // 10 GiB — user-aggregate disk ceiling across all the user's projects.
+  // Shown on `/settings/usage` and used as the inheritance template when an
+  // admin explicitly sets a user's limits and new projects inherit them.
+  maxDiskGi: 10,
+  maxNetworkBytesPerMonth: 100 * 1024 * 1024 * 1024, // 100 GiB
+};
+
+/**
+ * Project-scoped defaults. Same as the user defaults except disk is tighter
+ * (1 GiB per project vs 10 GiB per user aggregate) so a single project can't
+ * monopolize the user's storage budget and quota pressure forces cleanup.
+ *
+ * Used as the BOTTOM tier of project limit resolution (see
+ * `getEffectiveProjectLimits` in `apps/control-plane/src/quotas/usage.ts`):
+ *
+ *   1. `project.resourceLimits` (per-project override)
+ *   2. `user.resourceLimits`    (per-user override, if the admin set one)
+ *   3. `DEFAULT_PROJECT_LIMITS` (this constant)
+ *
+ * Tier 2 still applies — when an admin explicitly sizes a user, new projects
+ * inherit those limits. The split only matters when NO override exists at
+ * either level: projects bottom out at 512 MiB memory / 1 GiB disk, users
+ * bottom out at 2048 MiB memory / 10 GiB disk.
+ */
+export const DEFAULT_PROJECT_LIMITS: ResourceLimits = {
+  ...DEFAULT_RESOURCE_LIMITS,
+  perDeployMemoryMi: 512,
+  perDeployCpuM: 500,
+  maxMemoryMi: 512,
+  maxCpuM: 500,
+  maxDiskGi: 1,
+};
+
+/**
+ * Result of the deploy-time quota gate. On reject, includes which resource
+ * blew the limit, what the limit is, what's currently used, and a pre-baked
+ * human-readable message. The dashboard surfaces `message` directly under the
+ * deploy button.
+ */
+export type QuotaCheckResult =
+  | { ok: true }
+  | {
+      ok: false;
+      /** Which limit was hit, e.g. `maxMemoryMi`, `perDeployCpuM`. */
+      resource: string;
+      /**
+       * The configured ceiling value. `null` is impossible here — a null
+       * limit means "unlimited" and the check is skipped, never failed.
+       */
+      limit: number;
+      /** Current usage just before this deploy was attempted. */
+      used: number;
+      /** Human-readable explanation, surfaced in the UI. */
+      message: string;
+    };
+
 // ─── Multi-user / RBAC ──────────────────────────────────────────────────────
 
 /**
@@ -1033,6 +1221,19 @@ export interface User {
    * layer projects to `CloudflareAccountSummary` before serializing.
    */
   cloudflareAccounts?: CloudflareAccount[];
+  /**
+   * Admin-set per-user resource ceilings. When absent, the platform default
+   * (`DEFAULT_RESOURCE_LIMITS`) applies. Edited via the /users admin page;
+   * persisted via `PATCH /api/users/:id/resource-limits`.
+   */
+  resourceLimits?: ResourceLimits;
+  /**
+   * Persisted resource-usage counters. Currently only network (CF-fetched
+   * accumulator). Memory/CPU/disk usage is computed on demand from live
+   * deployment records. Seeded on boot by the `seedUserResourceUsage`
+   * migration for any user lacking this field.
+   */
+  resourceUsage?: ResourceUsage;
 }
 
 /**
@@ -1423,6 +1624,134 @@ export interface CurrentUserResponse {
 }
 
 /**
+ * Response shape for `GET /api/me/usage`. Combines the user's effective
+ * limits (admin override or platform default) with on-demand-computed usage
+ * for memory/CPU/disk, plus the persisted network counter + its reset date.
+ * The dashboard `/settings/usage` page renders four meters from this.
+ */
+export interface MyUsageResponse {
+  /** Effective limits (admin override or `DEFAULT_RESOURCE_LIMITS`). */
+  limits: ResourceLimits;
+  usage: {
+    /** Aggregate memory across running deploys, in MiB. */
+    memoryMi: number;
+    /** Aggregate CPU across running deploys, in millicores. */
+    cpuM: number;
+    /**
+     * Count of the user's deployments in a live-pod status (queued/building/
+     * deploying/ready), summed across ALL their projects. Drives the
+     * "Deployments counted: X of Y max" hint on /settings/usage.
+     */
+    runningDeployments: number;
+    /** Total image storage across projects, in GiB. */
+    diskGi: number;
+    /** Egress bytes consumed since the current month anchor. */
+    networkBytes: number;
+    /** ISO date of the current billing-month start. */
+    networkMonthAnchor: string;
+    /** ISO timestamp of the next month-anchor (when the counter resets). */
+    resetsAt: string;
+    /** ISO timestamp of the last CF Analytics refresh. */
+    networkLastRefreshedAt?: string;
+    /**
+     * Latest metrics-server snapshot of memory (MiB). Distinct from
+     * `memoryMi` (the allocated ceiling) — this is what the pods are
+     * actually using. Undefined before the first scraper tick lands.
+     */
+    actualMemoryMi?: number;
+    /** Latest CPU snapshot, millicores. Same model as `actualMemoryMi`. */
+    actualCpuM?: number;
+    /** ISO timestamp of the metrics-server snapshot. Drives "X min ago" UX. */
+    actualMetricsAt?: string;
+  };
+}
+
+/**
+ * One row in the per-project usage table. Mirrors a `Deployment` record
+ * (status + createdAt) plus the resource numbers the table needs to render
+ * without a second lookup. Allocated is always either the user's per-deploy
+ * cap (for running statuses) or 0 (for failed/destroyed); actual comes from
+ * a live metrics-server snapshot and is undefined when no metrics exist yet.
+ */
+export interface ProjectUsageDeployment {
+  id: string;
+  status: DeploymentStatus;
+  /**
+   * ISO timestamp the deploy was created. Used for the row's "age" column
+   * and for newest-first ordering. The Deployment record doesn't track
+   * status-change times separately, so this is the closest signal we have.
+   */
+  createdAt: string;
+  /**
+   * Per-deploy memory cap (limits.perDeployMemoryMi) for running deploys; 0
+   * for failed/destroyed. `null` = unlimited (the project has no per-deploy
+   * cap; the UI shows "∞").
+   */
+  allocatedMemoryMi: number | null;
+  /** Same as `allocatedMemoryMi` but for CPU. */
+  allocatedCpuM: number | null;
+  /** Live pod memory (MiB). Undefined when metrics-server has no data for this deploy yet. */
+  actualMemoryMi?: number;
+  /** Live pod CPU, millicores. Same model as `actualMemoryMi`. */
+  actualCpuM?: number;
+}
+
+/**
+ * Response shape for `GET /api/projects/:id/usage` — everything the project
+ * Usage tab needs in one fetch. Mirrors `MyUsageResponse`'s shape (limits +
+ * usage + extras) so the dashboard's two Usage pages share look + feel.
+ *
+ * `limits` are the project owner's effective limits — there are no
+ * per-project limits in the data model, so meters compare this project's
+ * slice against the owner's ceilings.
+ *
+ * `deployments[]` is newest-first. Empty for projects with no deploys.
+ */
+export interface ProjectUsageResponse {
+  limits: ResourceLimits;
+  /**
+   * The owner's user-level effective limits (`user.resourceLimits ?? DEFAULT_RESOURCE_LIMITS`).
+   * Surfaced so the Settings page can show "max: X" on each project-limit
+   * field — communicating the recommended ceiling the admin already chose
+   * for this user. Project limits can technically be set higher (the gate
+   * only checks project limits), but the UI uses these as soft caps via
+   * the input `max` attribute + save-time validation.
+   */
+  userLimits: ResourceLimits;
+  usage: {
+    /** Image storage for this project in Harbor, in GiB. */
+    diskGi: number;
+    /** Count of deploys in a live-pod status (queued..ready — same set as `countRunningDeploys`). */
+    runningDeployments: number;
+    /** All deployments for this project, including failed/destroyed. */
+    totalDeployments: number;
+    /** Sum of `allocatedMemoryMi` across the project's running deploys. */
+    allocatedMemoryMi: number;
+    /** Sum of `allocatedCpuM` across the project's running deploys. */
+    allocatedCpuM: number;
+    /** Sum of actual pod memory (MiB) across this project's pods. Undefined before first metrics tick. */
+    actualMemoryMi?: number;
+    actualCpuM?: number;
+    /** ISO timestamp of the on-demand metrics-server call. Drives "X min ago" UX. */
+    actualMetricsAt?: string;
+    /**
+     * Monthly egress for this project's hostnames on the platform CF zone
+     * since the owner's `networkMonthAnchor`, in bytes. Undefined when CF
+     * Zone Analytics isn't configured (dev env) or the fetch failed — the
+     * page hides the Network section in that case.
+     *
+     * Custom-domain traffic on user-owned CF zones is NOT included (only
+     * the platform token is used, and it can't query other zones).
+     */
+    networkEgressBytes?: number;
+    /** Owner's network month anchor (ISO) — drives the project egress window. */
+    networkMonthAnchor?: string;
+  };
+  /** Per-deploy rows, newest first. */
+  deployments: ProjectUsageDeployment[];
+}
+
+/**
  * Scopes bound to a Personal Access Token. JWT-authed sessions (interactive
  * OAuth login via the dashboard) bypass scope checks entirely — scopes only
  * cap what a PAT can do, because PATs are the credentials that escape the
@@ -1583,6 +1912,7 @@ export type AuditAction =
   | 'user.demote'
   | 'user.activate'
   | 'user.deactivate'
+  | 'user.update_limits'
   // projects
   | 'project.create'
   | 'project.update'
@@ -1636,6 +1966,8 @@ export type AuditAction =
   | 'user.cloudflare.account.update'
   | 'user.cloudflare.tunnel.rotate'
   | 'project.cloudflare.binding.set'
+  // per-project resource limits override
+  | 'project.resource_limits.set'
   // custom domain lifecycle
   | 'project.domain.reprobe';
 

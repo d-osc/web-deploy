@@ -26,6 +26,12 @@ import {
   requireProjectAccess,
 } from '../auth/authorize.ts';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
+import {
+  QuotaExceededError,
+  checkDeployQuota,
+  resolvePerDeployCaps,
+} from '../quotas/check.ts';
+import { getUser } from '../db/users.ts';
 
 function notFound(ctx: ServerRouteContext, message: string): void {
   const err: ApiError = { error: 'not_found', message };
@@ -35,6 +41,36 @@ function notFound(ctx: ServerRouteContext, message: string): void {
 function badRequest(ctx: ServerRouteContext, message: string): void {
   const err: ApiError = { error: 'bad_request', message };
   ctx.res.json(err, 400);
+}
+
+/**
+ * Run the deploy-time quota gate for a project's owner. Throws
+ * `QuotaExceededError` (which route handlers catch → 402) if any check fails,
+ * otherwise returns the resolved per-deploy memory/CPU caps so the caller can
+ * thread them into `triggerBuild`. Project owner attribution: collaborators
+ * deploying to someone else's project spend the OWNER's quota, matching how
+ * the rest of the platform thinks about project ownership.
+ *
+ * Per-project limits model: the gate now resolves limits via
+ * `getEffectiveProjectLimits(project, owner)` (three-tier: project override →
+ * owner override → platform default). Memory/CPU/disk/count are scoped to
+ * THIS project only; network stays user-scoped (CF attribution).
+ *
+ * Projects without an ownerId or whose owner record is gone skip the check
+ * but still return the resolved caps — the deploy proceeds with whatever
+ * `resources.limits` (or absence thereof) the platform default dictates,
+ * including `null` (= unlimited) when the env unset path is in effect.
+ */
+async function enforceQuota(
+  project: Project
+): Promise<{ memoryMi: number | null; cpuM: number | null }> {
+  if (!project.ownerId) return resolvePerDeployCaps(project);
+  const owner = await getUser(project.ownerId);
+  if (!owner) return resolvePerDeployCaps(project);
+  const caps = await resolvePerDeployCaps(project);
+  const result = await checkDeployQuota(project, owner, caps.memoryMi, caps.cpuM);
+  if (!result.ok) throw new QuotaExceededError(result);
+  return caps;
 }
 
 /**
@@ -52,6 +88,14 @@ export async function createGitDeployment(
   /** Username of the triggering user (manual/CLI deploys). Absent for webhook deploys. */
   triggeredBy?: string
 ): Promise<Deployment> {
+  // Quota gate — runs before we touch the deployments DB so a rejected deploy
+  // leaves no row behind. Throws QuotaExceededError on reject; the route
+  // handler catches it and returns 402. Webhook call sites let the error
+  // propagate to their catch, which logs it (no row to mark failed). Either
+  // way, the per-deploy caps come back and get threaded into triggerBuild so
+  // the K8s manifest gets explicit resources.limits.
+  const caps = await enforceQuota(project);
+
   const deployment: Deployment = {
     id: crypto.randomUUID(),
     projectId: project.id,
@@ -106,6 +150,9 @@ export async function createGitDeployment(
     installScript: project.installScript,
     buildScript: project.buildScript,
     startScript: project.startScript,
+    // Per-deploy resource caps from the project owner's effective limits.
+    memoryMi: caps.memoryMi,
+    cpuM: caps.cpuM,
   }).catch(async (err) => {
     console.error(`[deployments] triggerBuild failed for ${deployment.id}:`, err);
     await patchDeployment(deployment.id, {
@@ -131,6 +178,10 @@ export async function createZipDeployment(
   /** Username of the uploading user. Persisted on the deployment record. */
   triggeredBy?: string
 ): Promise<Deployment> {
+  // Quota gate — same as git deploys. Throws QuotaExceededError on reject,
+  // which the upload route catches and surfaces as 402 to the dashboard.
+  const caps = await enforceQuota(project);
+
   const uploadedAt = project.zipUploadedAt ?? new Date().toISOString();
   const deployment: Deployment = {
     id: crypto.randomUUID(),
@@ -182,6 +233,9 @@ export async function createZipDeployment(
     installScript: project.installScript,
     buildScript: project.buildScript,
     startScript: project.startScript,
+    // Per-deploy resource caps from the project owner's effective limits.
+    memoryMi: caps.memoryMi,
+    cpuM: caps.cpuM,
   }).catch(async (err) => {
     console.error(`[deployments] triggerBuild (zip) failed for ${deployment.id}:`, err);
     await patchDeployment(deployment.id, {
@@ -304,13 +358,24 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       return;
     }
 
-    const deployment = await createGitDeployment(
-      project,
-      'HEAD',
-      'manual',
-      undefined,
-      user.username
-    );
+    let deployment: Deployment;
+    try {
+      deployment = await createGitDeployment(
+        project,
+        'HEAD',
+        'manual',
+        undefined,
+        user.username
+      );
+    } catch (err) {
+      if (err instanceof QuotaExceededError) {
+        // 402 carries the structured result so the dashboard can render the
+        // exact "you're using X of Y, ask an admin to raise the limit" copy.
+        ctx.res.json({ error: 'quota_exceeded', ...err.result }, 402);
+        return;
+      }
+      throw err;
+    }
     void appendEvent({
       actorUserId: user.id,
       actorUsername: user.username,
@@ -353,6 +418,20 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
         notFound(ctx, `project ${projectId} not found`);
         return;
       }
+
+      // Quota gate — same as a fresh deploy. Rollback creates a new k8s
+      // Deployment (not a pod-swap), so it consumes the owner's quota while
+      // both the old and new pods exist. Throws QuotaExceededError on reject.
+      let caps: { memoryMi: number | null; cpuM: number | null };
+      try {
+        caps = await enforceQuota(project);
+      } catch (err) {
+        if (err instanceof QuotaExceededError) {
+          ctx.res.json({ error: 'quota_exceeded', ...err.result }, 402);
+          return;
+        }
+        throw err;
+      }
       const deployment: Deployment = {
         id: crypto.randomUUID(),
         projectId,
@@ -392,6 +471,9 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
         triggeredBy: user.username,
         framework: source.framework,
         imageTag: source.imageTag,
+        // Per-deploy resource caps from the project owner's effective limits.
+        memoryMi: caps.memoryMi,
+        cpuM: caps.cpuM,
       }).catch(async (err) => {
         console.error(`[deployments] triggerRollback failed for ${deployment.id}:`, err);
         await patchDeployment(deployment.id, {
@@ -536,18 +618,26 @@ export function registerDeploymentRoutes(api: ServerRouter): void {
       // pinned to the same sha if we still know it, else 'HEAD'.
       let redone: Deployment;
       let retrySha: string;
-      if ((project.sourceKind ?? 'git') === 'zip') {
-        redone = await createZipDeployment(project, user.username);
-        retrySha = 'zip';
-      } else {
-        retrySha = source.source.sha && source.source.sha !== 'HEAD' ? source.source.sha : 'HEAD';
-        redone = await createGitDeployment(
-          project,
-          retrySha,
-          'manual',
-          undefined,
-          user.username
-        );
+      try {
+        if ((project.sourceKind ?? 'git') === 'zip') {
+          redone = await createZipDeployment(project, user.username);
+          retrySha = 'zip';
+        } else {
+          retrySha = source.source.sha && source.source.sha !== 'HEAD' ? source.source.sha : 'HEAD';
+          redone = await createGitDeployment(
+            project,
+            retrySha,
+            'manual',
+            undefined,
+            user.username
+          );
+        }
+      } catch (err) {
+        if (err instanceof QuotaExceededError) {
+          ctx.res.json({ error: 'quota_exceeded', ...err.result }, 402);
+          return;
+        }
+        throw err;
       }
       void appendEvent({
         actorUserId: user.id,

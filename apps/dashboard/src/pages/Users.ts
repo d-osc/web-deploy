@@ -18,6 +18,7 @@ import { createState, reactive } from '@elitjs/state';
 import type { User } from '@web-deploy/shared-types';
 import { api, ApiError } from '../api/client.ts';
 import { authState } from '../state/auth.ts';
+import { ResourceLimitsEditor } from './settings/ResourceLimitsEditor.ts';
 
 type UsersState =
   | { kind: 'loading' }
@@ -27,6 +28,10 @@ type UsersState =
 export function UsersPage() {
   const state = createState<UsersState>({ kind: 'loading' });
   const actionError = createState('');
+  // ID of the user whose limits editor is open. Null/undefined = none. Only
+  // one editor open at a time — clicking "Limits" on another row closes the
+  // current one (same pattern as the project members role editor).
+  const editingLimitsId = createState<string | null>(null);
 
   async function reload() {
     state.value = { kind: 'loading' };
@@ -93,8 +98,8 @@ export function UsersPage() {
             )
           ),
           tbody(
-            ...s.users.map((u) =>
-              tr(
+            ...s.users.flatMap((u) => {
+              const row = tr(
                 td(
                   { className: 'users-table__identity' },
                   u.avatarUrl
@@ -126,30 +131,64 @@ export function UsersPage() {
                   { className: 'users-table__actions' },
                   reactive(authState.user, (me) => {
                     const isSelf = me?.id === u.id;
-                    return div(
-                      button(
-                        {
-                          className: 'btn btn--sm',
-                          disabled: isSelf,
-                          title: isSelf ? 'You cannot change your own admin role' : '',
-                          onclick: () => toggleAdmin(u),
-                        },
-                        u.isAdmin ? 'Demote' : 'Promote'
-                      ),
-                      button(
-                        {
-                          className: 'btn btn--sm',
-                          disabled: isSelf,
-                          title: isSelf ? 'You cannot deactivate yourself' : '',
-                          onclick: () => toggleActive(u),
-                        },
-                        u.active ? 'Deactivate' : 'Activate'
-                      )
-                    );
+                    return reactive(editingLimitsId, (openId) => {
+                      const limitsOpen = openId === u.id;
+                      return div(
+                        button(
+                          {
+                            className: 'btn btn--sm',
+                            disabled: limitsOpen,
+                            title: limitsOpen ? 'Limits editor already open' : '',
+                            onclick: () => {
+                              editingLimitsId.value = u.id;
+                            },
+                          },
+                          'Limits'
+                        ),
+                        button(
+                          {
+                            className: 'btn btn--sm',
+                            disabled: isSelf,
+                            title: isSelf ? 'You cannot change your own admin role' : '',
+                            onclick: () => toggleAdmin(u),
+                          },
+                          u.isAdmin ? 'Demote' : 'Promote'
+                        ),
+                        button(
+                          {
+                            className: 'btn btn--sm',
+                            disabled: isSelf,
+                            title: isSelf ? 'You cannot deactivate yourself' : '',
+                            onclick: () => toggleActive(u),
+                          },
+                          u.active ? 'Deactivate' : 'Activate'
+                        )
+                      );
+                    });
                   })
                 )
-              )
-            )
+              );
+              // When the limits editor is open for this user, render an extra
+              // row that spans all columns containing the editor. Closes on
+              // save/cancel via the onDone callback.
+              const editorRow = reactive(editingLimitsId, (openId) =>
+                openId === u.id
+                  ? tr(
+                      td(
+                        { colspan: 6, className: 'users-table__limits-cell' },
+                        ResourceLimitsEditor({
+                          user: u,
+                          onDone: () => {
+                            editingLimitsId.value = null;
+                            void reload();
+                          },
+                        })
+                      )
+                    )
+                  : span()
+              );
+              return [row, editorRow];
+            })
           )
         )
       );

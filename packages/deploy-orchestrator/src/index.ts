@@ -95,6 +95,18 @@ export interface StartDeployInput {
    * applyProjectStableRouting — that one doesn't need to be passed here.
    */
   host: string;
+  /**
+   * Per-deploy memory cap in MiB, stamped on the pod's `resources.limits`.
+   * Sourced from the project owner's per-deploy limit by the control plane.
+   * `null` = unlimited (the limits block for this dimension is omitted; only
+   * a safe `requests` fallback is applied).
+   */
+  memoryMi: number | null;
+  /**
+   * Per-deploy CPU cap in millicores, stamped on the pod's `resources.limits`.
+   * Same source/lifecycle as `memoryMi`. `null` = unlimited.
+   */
+  cpuM: number | null;
 }
 
 export interface StartDeployResult {
@@ -142,6 +154,8 @@ export async function startDeploy(input: StartDeployInput): Promise<StartDeployR
     containerPort,
     host,
     envSecretName,
+    memoryMi: input.memoryMi,
+    cpuM: input.cpuM,
   };
 
   // Drop any previous objects so re-deploys don't 409 on Ingress name collision.

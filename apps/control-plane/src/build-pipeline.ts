@@ -34,6 +34,7 @@ import type {
   Deployment,
   DeploymentKind,
 } from '@web-deploy/shared-types';
+import { RUNTIME_RESOURCE_LIMITS } from './quotas/defaults.ts';
 
 const BUILD_NAMESPACE = process.env.BUILD_NAMESPACE ?? 'web-deploy-build';
 const APPS_NAMESPACE = process.env.APPS_NAMESPACE ?? 'web-deploy-apps';
@@ -209,6 +210,19 @@ export interface TriggerBuildInput {
    * exist in the final scripts (after override) for the pod to start.
    */
   startScript?: string;
+  /**
+   * Per-deploy memory cap (MiB). Resolved from the project owner's
+   * `perDeployMemoryMi` at deploy-create time by `routes/deployments.ts` and
+   * threaded through to `startDeploy()` so the K8s Deployment manifest carries
+   * an explicit `resources.limits.memory`. Optional for back-compat — older
+   * callers default to the env-configurable platform default (see `quotas/defaults.ts`).
+   * `null` = unlimited (the limits block is omitted for that dimension).
+   */
+  memoryMi?: number | null;
+  /**
+   * Per-deploy CPU cap (millicores). Same lifecycle as `memoryMi`.
+   */
+  cpuM?: number | null;
 }
 
 export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
@@ -281,6 +295,8 @@ export async function triggerBuild(input: TriggerBuildInput): Promise<void> {
     framework: input.framework,
     imageTag,
     preview: input.preview,
+    memoryMi: input.memoryMi,
+    cpuM: input.cpuM,
   });
 }
 
@@ -296,6 +312,14 @@ interface BuildContext {
   imageTag: string;
   /** Set when this is a PR preview. Drives commit status reports. */
   preview?: PreviewContext;
+  /**
+   * Per-deploy memory/CPU caps, threaded into `startDeploy()` so the K8s
+   * manifest carries explicit `resources.limits`. Optional for back-compat —
+   * falls back to the platform default inside `triggerDeploy`. `null` =
+   * unlimited.
+   */
+  memoryMi?: number | null;
+  cpuM?: number | null;
 }
 
 function startBuildPolling(
@@ -420,6 +444,12 @@ async function triggerDeploy(deploymentId: string, ctx: BuildContext): Promise<v
       imageTag: ctx.imageTag,
       envVars,
       host: hostSegment,
+      // Pass through the per-deploy cap as-is — `null` (= unlimited) is a
+      // legitimate value the gate resolved for this project. The undefined
+      // check is a defensive fallback for older invocations that pre-date the
+      // quota system; an explicit null must survive the trip.
+      memoryMi: ctx.memoryMi !== undefined ? ctx.memoryMi : RUNTIME_RESOURCE_LIMITS.perDeployMemoryMi,
+      cpuM: ctx.cpuM !== undefined ? ctx.cpuM : RUNTIME_RESOURCE_LIMITS.perDeployCpuM,
     });
     await patchDeployment(deploymentId, {
       k8sDeployment: result.k8sDeployment,
@@ -457,6 +487,10 @@ export interface TriggerRollbackInput {
   triggeredBy?: string;
   framework: string;
   imageTag: string;
+  /** Per-deploy memory cap (MiB) — see TriggerBuildInput.memoryMi. `null` = unlimited. */
+  memoryMi?: number | null;
+  /** Per-deploy CPU cap (millicores) — see TriggerBuildInput.cpuM. `null` = unlimited. */
+  cpuM?: number | null;
 }
 
 /**
@@ -471,6 +505,8 @@ export async function triggerRollback(input: TriggerRollbackInput): Promise<void
     triggeredBy: input.triggeredBy,
     framework: input.framework,
     imageTag: input.imageTag,
+    memoryMi: input.memoryMi,
+    cpuM: input.cpuM,
   });
 }
 
@@ -886,6 +922,10 @@ export interface TriggerPreviewBuildInput {
   gitSource: { provider: GitProvider; repo: string; branch: string };
   gitSha: string;
   prNumber: number;
+  /** Per-deploy memory cap (MiB) — see TriggerBuildInput.memoryMi. `null` = unlimited. */
+  memoryMi?: number | null;
+  /** Per-deploy CPU cap (millicores) — see TriggerBuildInput.cpuM. `null` = unlimited. */
+  cpuM?: number | null;
 }
 
 /**
@@ -916,6 +956,8 @@ export async function triggerPreviewBuild(
     gitSource: input.gitSource,
     gitSha: input.gitSha,
     preview,
+    memoryMi: input.memoryMi,
+    cpuM: input.cpuM,
   });
 }
 

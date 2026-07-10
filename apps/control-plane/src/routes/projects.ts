@@ -1,6 +1,7 @@
 import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
-import type { Project, ProjectListResponse, ProjectUpdateRequest, ApiError, Engine, User } from '@web-deploy/shared-types';
+import type { Project, ProjectListResponse, ProjectUpdateRequest, ApiError, Engine, ResourceLimits, User } from '@web-deploy/shared-types';
 import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
+import { RUNTIME_PROJECT_LIMITS } from '../quotas/defaults.ts';
 import { listProjects, saveProjects } from '../db/projects.ts';
 import {
   requireAuth,
@@ -18,6 +19,8 @@ import { deleteVcsToken } from '../db/vcs-tokens.ts';
 import { deleteNotificationConfig } from '../db/notifications.ts';
 import { stopPollersForProject } from '../build-pipeline.ts';
 import { createZipDeployment } from './deployments.ts';
+import { QuotaExceededError } from '../quotas/check.ts';
+import { computeProjectUsage } from '../quotas/usage.ts';
 import { teardownDeploy, teardownProjectStableRouting } from '@web-deploy/deploy-orchestrator';
 import { deleteProjectRepository } from '@web-deploy/build-orchestrator';
 import { deleteJob } from '@web-deploy/k8s-client';
@@ -387,8 +390,8 @@ function validateUpdate(body: ProjectUpdateRequest | undefined): string | null {
   }
   const keys = Object.keys(body);
   for (const k of keys) {
-    if (!['name', 'framework', 'engine', 'engineVersion', 'branch', 'repo', 'cloudflareAccountId'].includes(k)) {
-      return `unknown field "${k}" — only name, framework, engine, engineVersion, branch, repo, cloudflareAccountId are mutable`;
+    if (!['name', 'framework', 'engine', 'engineVersion', 'branch', 'repo', 'cloudflareAccountId', 'resourceLimits'].includes(k)) {
+      return `unknown field "${k}" — only name, framework, engine, engineVersion, branch, repo, cloudflareAccountId, resourceLimits are mutable`;
     }
   }
   // cloudflareAccountId sync validation: must be string, null, or undefined.
@@ -400,6 +403,40 @@ function validateUpdate(body: ProjectUpdateRequest | undefined): string | null {
     }
     if (typeof body.cloudflareAccountId === 'string' && !body.cloudflareAccountId.trim()) {
       return 'cloudflareAccountId must be a non-empty string when set';
+    }
+  }
+  // resourceLimits sync validation: null (clear override), or a partial object
+  // of numeric-or-null fields. Each present field must be:
+  //   - null (= unlimited), OR
+  //   - a positive finite number
+  // `maxNetworkBytesPerMonth` is accepted (kept in shape) but ignored at
+  // project scope — network is CF-account-attributed.
+  if (body.resourceLimits !== undefined) {
+    const rl = body.resourceLimits;
+    if (rl === null) return null; // clear override
+    if (typeof rl !== 'object') return 'resourceLimits must be an object or null';
+    const allowed = [
+      'perDeployMemoryMi',
+      'perDeployCpuM',
+      'maxMemoryMi',
+      'maxCpuM',
+      'maxDeployments',
+      'maxDiskGi',
+      'maxNetworkBytesPerMonth',
+    ];
+    for (const k of Object.keys(rl)) {
+      if (!allowed.includes(k)) {
+        return `unknown resourceLimits field "${k}"`;
+      }
+    }
+    for (const k of allowed) {
+      if (k in rl) {
+        const v = (rl as Record<string, unknown>)[k];
+        if (v === null) continue; // null = unlimited
+        if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+          return `resourceLimits.${k} must be a positive finite number or null (unlimited)`;
+        }
+      }
     }
   }
   return null;
@@ -941,8 +978,16 @@ export function registerProjectRoutes(api: ServerRouter): void {
     }).catch((err) => console.error('[audit] project.reupload-zip:', err));
 
     // Trigger a fresh deployment from the new zip.
-    const deployment = await createZipDeployment(updated, user.username);
-    ctx.res.json({ project: updated, deployment });
+    try {
+      const deployment = await createZipDeployment(updated, user.username);
+      ctx.res.json({ project: updated, deployment });
+    } catch (err) {
+      if (err instanceof QuotaExceededError) {
+        ctx.res.json({ error: 'quota_exceeded', ...err.result }, 402);
+        return;
+      }
+      throw err;
+    }
   });
 
   api.get('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -961,6 +1006,35 @@ export function registerProjectRoutes(api: ServerRouter): void {
     // feature. Returns the project unchanged for non-zip projects.
     const withScripts = await backfillScriptsIfMissing(project);
     ctx.res.json(await withStableUrl(withScripts));
+  });
+
+  // GET /api/projects/:id/usage — project-scoped resource usage for the
+  // dashboard's project Usage tab. One fetch returns disk + per-deploy rows
+  // + aggregate allocated + actual (from on-demand metrics-server call).
+  // Limits in the response are the PROJECT's effective caps (per-project
+  // override → owner override → platform default). Members viewing the page
+  // see the same numbers the owner sees.
+  api.get('/api/projects/:id/usage', async (ctx: ServerRouteContext) => {
+    const id = ctx.params.id as string;
+    const member = await requireProjectAccess(ctx, id, 'viewer');
+    if (!member) return;
+    if (!requirePatScope(ctx, 'read')) return;
+    const projects = await listProjects();
+    const project = projects.find((p) => p.id === id);
+    if (!project) {
+      notFound(ctx, `project ${id} not found`);
+      return;
+    }
+    // Resolve the owner — limits + per-deploy caps live on the owner's user
+    // record, not the actor's. Members viewing this page get the owner's
+    // numbers (intentional — see comment above).
+    const owner = project.ownerId ? await getUser(project.ownerId) : null;
+    if (!owner) {
+      notFound(ctx, `project ${id} has no owner; cannot compute usage`);
+      return;
+    }
+    const usage = await computeProjectUsage(project, owner);
+    ctx.res.json(usage);
   });
 
   api.patch('/api/projects/:id', async (ctx: ServerRouteContext) => {
@@ -1031,6 +1105,47 @@ export function registerProjectRoutes(api: ServerRouter): void {
       }
     }
 
+    // Resolve resourceLimits (per-project override). null clears the override
+    // (project re-inherits owner's, else RUNTIME_PROJECT_LIMITS); a partial
+    // object merges into the current effective limits (existing override, else
+    // owner's, else project default) so the dashboard can send one field at a
+    // time without first read-modify-writing the whole shape. Sync validation
+    // already done in validateUpdate.
+    let patchedResourceLimits: ResourceLimits | undefined = existing.resourceLimits;
+    let resourceLimitsChanged = false;
+    let resourceLimitsCleared = false;
+    if (body!.resourceLimits !== undefined) {
+      if (body!.resourceLimits === null) {
+        // Clear override → drop the field entirely so getEffectiveProjectLimits
+        // falls through to the owner's limits (or RUNTIME_PROJECT_LIMITS).
+        patchedResourceLimits = undefined;
+        resourceLimitsChanged = true;
+        resourceLimitsCleared = true;
+      } else {
+        // Seed from current effective limits so omitted fields keep their
+        // current value, then overlay only what the client sent. For projects
+        // without an existing override, seed from owner's limits (or project
+        // default) so per-deploy caps and other fields don't get lost. The
+        // chain mirrors `getEffectiveProjectLimits` exactly.
+        let seed: ResourceLimits;
+        if (existing.resourceLimits) {
+          seed = existing.resourceLimits;
+        } else if (existing.ownerId) {
+          const ownerForLimits = await getUser(existing.ownerId);
+          seed = ownerForLimits
+            ? (ownerForLimits.resourceLimits ?? RUNTIME_PROJECT_LIMITS)
+            : RUNTIME_PROJECT_LIMITS;
+        } else {
+          seed = RUNTIME_PROJECT_LIMITS;
+        }
+        patchedResourceLimits = {
+          ...seed,
+          ...(body!.resourceLimits as Partial<ResourceLimits>),
+        };
+        resourceLimitsChanged = true;
+      }
+    }
+
     const updated: Project = {
       ...existing,
       name: body!.name?.trim() ?? existing.name,
@@ -1044,6 +1159,14 @@ export function registerProjectRoutes(api: ServerRouter): void {
       },
       cloudflareAccountId: patchedCloudflareAccountId,
     };
+    // Apply resourceLimits AFTER the spread so we can either overwrite (set
+    // value) or explicitly delete (clear override) — the spread of `existing`
+    // would otherwise preserve the old value when clearing.
+    if (resourceLimitsCleared) {
+      delete updated.resourceLimits;
+    } else if (resourceLimitsChanged && patchedResourceLimits) {
+      updated.resourceLimits = patchedResourceLimits;
+    }
     const nextProjects = projects.map((p) => (p.id === id ? updated : p));
     await saveProjects(nextProjects);
     const fieldsChanged: string[] = [];
@@ -1054,6 +1177,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     if (body!.branch !== undefined) fieldsChanged.push('branch');
     if (body!.repo !== undefined) fieldsChanged.push('repo');
     if (cfBindingChanged) fieldsChanged.push('cloudflareAccountId');
+    if (resourceLimitsChanged) fieldsChanged.push('resourceLimits');
 
     // Dedicated audit event for the CF binding change — carries the old +
     // new value so reviewers can see what was selected.
@@ -1069,6 +1193,23 @@ export function registerProjectRoutes(api: ServerRouter): void {
         },
         ipAddress: clientIp(ctx.req),
       }).catch((err) => console.error('[audit] project.cloudflare.binding.set:', err));
+    }
+
+    // Dedicated audit event for resource-limits changes — carries the old +
+    // new value (or `cleared: true` when reset to owner defaults) so
+    // reviewers can see what the admin changed. Persisted as JSON in the
+    // audit log; surfaced in the audit-log UI like other project events.
+    if (resourceLimitsChanged) {
+      void appendEvent({
+        actorUserId: user.id,
+        actorUsername: user.username,
+        action: 'project.resource_limits.set',
+        projectId: id,
+        metadata: resourceLimitsCleared
+          ? { cleared: true, from: existing.resourceLimits ?? null }
+          : { from: existing.resourceLimits ?? null, to: updated.resourceLimits ?? null },
+        ipAddress: clientIp(ctx.req),
+      }).catch((err) => console.error('[audit] project.resource_limits.set:', err));
     }
 
     void appendEvent({

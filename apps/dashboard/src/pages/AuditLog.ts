@@ -49,6 +49,7 @@ const ACTION_TINT: Record<string, string> = {
   'auth.claim_admin': 'action-badge--create',
   'user.promote': 'action-badge--create',
   'user.activate': 'action-badge--create',
+  'user.update_limits': 'action-badge--muted',
 };
 
 function tint(action: string): string {

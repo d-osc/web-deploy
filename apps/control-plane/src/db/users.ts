@@ -242,3 +242,45 @@ interface LegacyCloudflareUser {
   cloudflareTunnelSecret?: string;
   cloudflareConnectedAt?: string;
 }
+
+/**
+ * Idempotent boot migration: seed `resourceUsage` for every user who lacks
+ * it. Memory/CPU/disk usage is computed on demand, so the only field that
+ * needs persisting here is the network counter — a fresh zero with the
+ * current month as the anchor. New users created via OAuth don't go through
+ * this function (they get `resourceUsage` seeded inline at createUser time
+ * in a future iteration); for now this boot migration is what stamps every
+ * existing user.
+ *
+ * Idempotent via data shape (matches `migrateUserCloudflareToAccounts`
+ * pattern): users with `resourceUsage` already set are skipped, so subsequent
+ * boots are no-ops. Saves once at the end if any user was stamped.
+ *
+ * Runs AFTER `migrateUserCloudflareToAccounts` in the boot chain — order
+ * doesn't actually matter for correctness (the fields don't overlap), but
+ * keeping user-shape migrations grouped makes the boot log easier to scan.
+ */
+export async function seedUserResourceUsage(): Promise<void> {
+  const users = await readAll();
+  let stamped = 0;
+  let changed = false;
+  const now = new Date().toISOString();
+  const next = users.map((u) => {
+    if (u.resourceUsage) return u;
+    stamped += 1;
+    changed = true;
+    return {
+      ...u,
+      resourceUsage: {
+        networkBytesThisMonth: 0,
+        networkMonthAnchor: now,
+      },
+    };
+  });
+  if (changed) {
+    await writeAll(next);
+    console.log(
+      `[users] seeded resourceUsage for ${stamped} user(s) — network counter at 0, month anchor set to ${now}`
+    );
+  }
+}

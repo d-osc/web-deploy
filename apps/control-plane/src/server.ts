@@ -38,7 +38,9 @@ import {
   listProjects,
 } from './db/projects.ts';
 import { backfillProjectDnsRecords } from './cloudflare/dns.ts';
-import { hasAnyAdmin, getUser, migrateUserCloudflareToAccounts } from './db/users.ts';
+import { hasAnyAdmin, getUser, migrateUserCloudflareToAccounts, seedUserResourceUsage } from './db/users.ts';
+import { startNetworkMeter } from './quotas/network-meter.ts';
+import { startMetricsScraper } from './quotas/metrics-scraper.ts';
 
 export const api = new ServerRouter();
 
@@ -78,6 +80,12 @@ registerZipUploadsRoutes(api);
 //    array shape. MUST run first so account UUIDs exist before projects try
 //    to bind to them. Idempotent via data shape (users with cloudflareAccounts
 //    are skipped).
+// 1b. seedUserResourceUsage — quota system: stamps a zeroed `resourceUsage`
+//    (networkBytesThisMonth=0, networkMonthAnchor=now) on every user who
+//    lacks it. Idempotent — users with the field are skipped. Required for
+//    the lazy monthly reset + CF Analytics accumulator to work; without it,
+//    `readNetworkUsage` falls back to ad-hoc zeros which would bypass the
+//    network quota gate.
 // 2. backfillProjectCloudflareBinding — marks projects needing binding via the
 //    M76_MARKER on their custom domains (separate from the M7.5 marker so both
 //    migrations are independently idempotent).
@@ -101,6 +109,8 @@ registerZipUploadsRoutes(api);
 // build-pipeline pollers can safely re-attach.
 void migrateUserCloudflareToAccounts()
   .catch((err) => console.error('[server] migrateUserCloudflareToAccounts failed:', err))
+  .then(() => seedUserResourceUsage())
+  .catch((err) => console.error('[server] seedUserResourceUsage failed:', err))
   .then(() => backfillProjectCloudflareBinding())
   .catch((err) => console.error('[server] backfillProjectCloudflareBinding failed:', err))
   .then(() =>
@@ -124,6 +134,15 @@ void migrateUserCloudflareToAccounts()
     void resumeInflightDeployments().catch((err) =>
       console.error('[server] resumeInflightDeployments failed:', err)
     );
+    // Kick off the network-egress meter after migrations: it reads
+    // `user.resourceUsage` which `seedUserResourceUsage` stamps above, so
+    // it must run after that migration lands. Fire-and-forget — the meter
+    // owns its own hourly interval + error isolation.
+    startNetworkMeter();
+    // Same pattern for the actual-usage scraper (metrics-server snapshots).
+    // Reads `resourceUsage` too, so it shares the same "must run after
+    // migrations" constraint.
+    startMetricsScraper();
   });
 
 // Bootstrap hint: if no admin exists, surface the claim token on boot so the

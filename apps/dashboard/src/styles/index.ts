@@ -3865,6 +3865,248 @@ export function injectStyles() {
   css.addClass('repo-picker__current', { fontSize: '14px', color: 'var(--text-muted)' });
   css.addClass('repo-picker__current-name', { fontWeight: 500, color: 'var(--text)' });
 
+  // ─── Usage page (per-user resource quotas) ──────────────────────────────
+  // Horizontal usage meter — track + colored fill + label/value line. The
+  // fill width + color are inline-style driven (CSS can't read the dynamic
+  // percentage), so these classes only paint the track + typography.
+  css.addClass('usage-meter', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px',
+    margin: '12px 0',
+  });
+  css.addClass('usage-meter__head', {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: '8px',
+  });
+  css.addClass('usage-meter__label', {
+    fontSize: '14px',
+    fontWeight: 500,
+    color: 'var(--text)',
+  });
+  css.addClass('usage-meter__value', {
+    fontSize: '13px',
+    color: 'var(--text-muted)',
+    fontVariantNumeric: 'tabular-nums',
+  });
+  css.addClass('usage-meter__pct', {
+    marginLeft: '6px',
+    fontWeight: 500,
+    color: 'var(--text)',
+  });
+  css.addClass('usage-meter__track', {
+    width: '100%',
+    height: '8px',
+    borderRadius: '999px',
+    background: 'var(--bg-elevated)',
+    overflow: 'hidden',
+    border: '1px solid var(--border)',
+  });
+  css.addClass('usage-meter__fill', {
+    height: '100%',
+    borderRadius: '999px',
+    transition: 'width 200ms ease, background-color 200ms ease',
+  });
+  // Muted "actual: X · Ymin ago" line under meters that have a real-usage
+  // snapshot from metrics-server. Smaller + lighter than the meter value
+  // above so it reads as a secondary signal — the allocated bar is still
+  // the primary number that gates deploys.
+  css.addClass('usage-meter__actual', {
+    marginTop: '4px',
+    fontSize: '0.8em',
+    color: 'var(--text-muted, var(--muted))',
+  });
+
+  // Read-only per-deploy caps grid on the Usage page.
+  css.addClass('usage-caps-grid', {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+    gap: '12px',
+    marginTop: '12px',
+  });
+  css.addClass('usage-caps-cell', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    padding: '10px 12px',
+    background: 'var(--bg-elevated)',
+    borderRadius: 'var(--radius-sm)',
+    border: '1px solid var(--border)',
+  });
+  css.addClass('usage-caps-cell__label', {
+    fontSize: '12px',
+    color: 'var(--text-muted)',
+  });
+  css.addClass('usage-caps-cell__value', {
+    fontSize: '15px',
+    fontWeight: 500,
+    color: 'var(--text)',
+    fontVariantNumeric: 'tabular-nums',
+  });
+
+  // Inline code-like styling — used for ISO timestamps and numeric defaults.
+  css.addClass('usage-inline-code', {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.9em',
+    background: 'var(--bg-elevated)',
+    padding: '1px 4px',
+    borderRadius: '3px',
+    border: '1px solid var(--border)',
+  });
+
+  // ─── Project Usage page — per-deploy table + status badges ──────────────
+  // Rendered as a CSS grid (5 cols) so columns line up regardless of content
+  // length. Head row is muted + smaller font; data rows get standard weight.
+  css.addClass('usage-deploy-table', {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(120px, 1fr) 100px 80px minmax(140px, 1fr) minmax(140px, 1fr)',
+    gap: '8px 12px',
+    alignItems: 'center',
+  });
+  css.addClass('usage-deploy-table__head', {
+    padding: '8px 0',
+    borderBottom: '1px solid var(--border)',
+    color: 'var(--text-muted)',
+    fontSize: '12px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    display: 'contents', // the head's children participate in the parent grid
+  });
+  css.addClass('usage-deploy-table__row', {
+    padding: '10px 0',
+    borderBottom: '1px solid var(--border)',
+    fontSize: '14px',
+    display: 'contents',
+  });
+  css.addClass('usage-deploy-table__cell', {
+    minWidth: 0, // allow truncation inside grid cells
+  });
+
+  // Status badge — color-coded per state. Reused across the Deployments list
+  // and this page's table. The dot prefix is decorative; the label carries
+  // the meaning for screen readers.
+  css.addClass('deploy-status', {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    padding: '2px 8px',
+    borderRadius: '12px',
+    fontSize: '12px',
+    fontWeight: 500,
+    fontFamily: 'var(--font-mono)',
+    background: 'var(--bg-elevated)',
+    border: '1px solid var(--border)',
+  });
+  // Status-specific tints. We use a pseudo-dot via ::before rather than a
+  // real element so callers just render `<span class="deploy-status
+  // deploy-status--ready">ready</span>`.
+  for (const [status, color] of Object.entries({
+    queued: 'var(--text-muted)',
+    building: 'var(--warning)',
+    deploying: 'var(--warning)',
+    ready: 'var(--success)',
+    failed: 'var(--danger)',
+    destroyed: 'var(--text-muted)',
+  })) {
+    css.addPseudoClass('before', {
+      content: '""',
+      display: 'inline-block',
+      width: '6px',
+      height: '6px',
+      borderRadius: '50%',
+      background: color,
+    }, `.deploy-status--${status}`);
+  }
+
+  // ─── Resource limits editor (admin panel inside /users row) ─────────────
+  css.addClass('users-table__limits-cell', {
+    background: 'var(--bg-elevated)',
+    padding: '16px',
+  });
+  css.addClass('resource-limits-editor', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '14px',
+  });
+  css.addClass('resource-limits-editor__grid', {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+    gap: '12px',
+  });
+  css.addClass('resource-limits-editor__actions', {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+  });
+  css.addClass('resource-limits-editor__save-group', {
+    display: 'flex',
+    gap: '8px',
+  });
+
+  // ─── Project Settings → Resource limits (editable grid) ─────────────────
+  // Distinct from `usage-caps-grid` / `usage-caps-cell` (read-only, on the
+  // Usage page): editable fields need more breathing room — label, input,
+  // and default hint stack vertically with a comfortable gap, and the grid
+  // uses a larger column min + spacing so three fields don't visually merge.
+  css.addClass('resource-limits-grid', {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+    gap: '16px',
+    marginTop: '14px',
+  });
+  css.addClass('resource-limits-field', {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    padding: '14px 16px',
+    background: 'var(--bg-elevated)',
+    borderRadius: 'var(--radius-sm)',
+    border: '1px solid var(--border)',
+    transition: 'border-color 120ms ease',
+  });
+  // Subtle focus-within so the active field is easy to find in a 3+ column grid.
+  css.addPseudoClass('focus-within', {
+    borderColor: 'var(--accent, var(--primary))',
+  }, '.resource-limits-field');
+  css.addClass('resource-limits-field__label', {
+    fontSize: '13px',
+    fontWeight: 500,
+    color: 'var(--text)',
+    letterSpacing: '0.01em',
+  });
+  css.addClass('resource-limits-field__hint', {
+    fontSize: '12px',
+    color: 'var(--text-muted)',
+    lineHeight: 1.4,
+  });
+  // Action row for the Resource limits section. Right-aligned (conventional
+  // for primary actions) with breathing room above so the buttons don't sit
+  // flush against the fields or status message.
+  css.addClass('resource-limits-actions', {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: '8px',
+    flexWrap: 'wrap',
+    marginTop: '16px',
+  });
+
+  // Generic settings hint + actions classes — shared across settings tabs.
+  css.addClass('settings__hint', {
+    fontSize: '13px',
+    color: 'var(--text-muted)',
+    margin: '6px 0',
+  });
+  css.addClass('settings__actions', {
+    display: 'flex',
+    gap: '8px',
+    marginTop: '16px',
+  });
+
   // Pass STYLE_TAG_ID so the <style> element gets the id we check for at the
   // top of this function. Without it, the idempotent removal can't find the
   // prior tag and a second injectStyles() call would append a new <style>

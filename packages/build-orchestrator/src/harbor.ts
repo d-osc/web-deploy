@@ -110,3 +110,79 @@ export async function deleteImageTag(
     }`
   );
 }
+
+/**
+ * Total storage consumed by one project's image repository, in bytes.
+ *
+ * Iterates the `/artifacts` endpoint with pagination (Harbor defaults
+ * page_size=10; we bump to 100 to keep the common case to one round-trip).
+ * The platform pushes one artifact per deployment (kaniko tag = deploymentId),
+ * so this is essentially "sum the size of every image this project ever
+ * deployed". Failed/abandoned builds whose kaniko push landed still count —
+ * the cleanup path (`deleteImageTag` on deployment delete) is what removes
+ * them.
+ *
+ * Dedupes by digest before summing: rollback reuses an older image (the new
+ * deployment record points at the prior `imageTag`), so two artifacts in the
+ * repo can share a manifest. Counting the bytes once per digest matches what
+ * Harbor's GC would actually reclaim.
+ *
+ * Treats 404 (no repo for this project — never deployed) as 0 bytes. Any other
+ * non-2xx throws so the caller can decide whether to swallow (best-effort
+ * usage read) or surface (deploy-time gate).
+ */
+export async function getProjectRepositorySizeBytes(
+  projectId: string
+): Promise<number> {
+  const auth = Buffer.from(`${HARBOR_USER}:${HARBOR_PASS}`).toString('base64');
+  const seenDigests = new Set<string>();
+  let total = 0;
+  let page = 1;
+  // Upper bound on pagination: 100 pages × 100 = 10k artifacts. A project
+  // with more deploys than that has bigger problems than disk metering.
+  while (page <= 100) {
+    const url =
+      `${HARBOR_API_URL}/api/v2.0/projects/${encodeURIComponent(
+        HARBOR_PROJECT
+      )}/repositories/${encodeURIComponent(projectId)}/artifacts` +
+      `?page=${page}&page_size=100&with_tag=false&with_label=false&with_scan_overview=false`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
+    });
+    if (res.status === 404) return 0; // repo doesn't exist yet — nothing deployed
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(
+        `Harbor GET artifacts failed: ${res.status} ${res.statusText}${
+          body ? ` — ${body.slice(0, 300)}` : ''
+        }`
+      );
+    }
+    const list = (await res.json()) as Array<{
+      size?: number;
+      digest?: string;
+      extra_attrs?: { total_size?: number };
+    }>;
+    if (!Array.isArray(list) || list.length === 0) break;
+    for (const art of list) {
+      const digest = art.digest;
+      if (digest) {
+        if (seenDigests.has(digest)) continue;
+        seenDigests.add(digest);
+      }
+      // Harbor 2.x puts the cumulative size on `size` (manifest + layers in
+      // bytes). `extra_attrs.total_size` is the v1 fallback some setups still
+      // return; use it only if `size` is missing.
+      const bytes =
+        typeof art.size === 'number'
+          ? art.size
+          : typeof art.extra_attrs?.total_size === 'number'
+            ? art.extra_attrs.total_size
+            : 0;
+      total += bytes;
+    }
+    if (list.length < 100) break; // last page
+    page += 1;
+  }
+  return total;
+}

@@ -29,6 +29,7 @@
 // config is a no-op; removing one that isn't there is a no-op.
 
 const CF_API_BASE = 'https://api.cloudflare.com/client/v4';
+const CF_GRAPHQL_URL = 'https://api.cloudflare.com/client/v4/graphql';
 
 // ─── Operator scope: env-loaded credentials ─────────────────────────────────
 const CF_API_TOKEN = process.env.CF_API_TOKEN ?? process.env.CLOUDFLARE_TUNNEL_TOKEN;
@@ -111,6 +112,63 @@ export async function cfApiCall<T = unknown>(
     throw new Error(`CF API ${method} ${path} → ${res.status}: ${text}`);
   }
   return json;
+}
+
+/**
+ * Low-level CF GraphQL Analytics call. Used by the per-user network meter
+ * (`quotas/network-meter.ts`) to read tunnel egress for quota accounting.
+ *
+ * Wire format differs from the REST API:
+ *   - POST only, body is `{ query, variables }`.
+ *   - Success shape is `{ data, errors }` (no `result`/`success` wrapper).
+ *   - `errors` is non-empty on partial/total failure even with HTTP 200 —
+ *     GraphQL surfaces resolver errors here rather than as status codes.
+ *
+ * Throws on: non-2xx, unparseable body, transport error, or any GraphQL
+ * `errors[]` entries. Callers should catch and degrade gracefully (the meter
+ * is best-effort — one flaky query shouldn't block the refresh loop).
+ *
+ * Typed over `TData` so callers can ask for the slice of `data` they expect;
+ * we don't validate the shape here, that's the caller's job.
+ */
+export async function cfGraphqlCall<TData = unknown>(
+  apiToken: string,
+  query: string,
+  variables: Record<string, unknown>
+): Promise<TData> {
+  if (!apiToken) {
+    throw new Error('cfGraphqlCall: apiToken is required (got empty string).');
+  }
+  const res = await fetch(CF_GRAPHQL_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+  const text = await res.text();
+  let parsed: { data?: TData; errors?: Array<{ message?: string } | string> };
+  try {
+    parsed = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(
+      `CF GraphQL → ${res.status}: unparseable body (first 200 chars: ${text.slice(0, 200)})`
+    );
+  }
+  if (!res.ok) {
+    throw new Error(`CF GraphQL → ${res.status}: ${text.slice(0, 300)}`);
+  }
+  if (parsed.errors && parsed.errors.length > 0) {
+    const msgs = parsed.errors
+      .map((e) => (typeof e === 'string' ? e : e.message ?? JSON.stringify(e)))
+      .join('; ');
+    throw new Error(`CF GraphQL errors: ${msgs}`);
+  }
+  if (!parsed.data) {
+    throw new Error('CF GraphQL response had no `data` and no `errors`.');
+  }
+  return parsed.data;
 }
 
 /**

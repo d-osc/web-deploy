@@ -68,7 +68,15 @@ async function cfApi<T = unknown>(method: string, path: string, body?: unknown):
   return json;
 }
 
-async function resolveZoneId(): Promise<string> {
+/**
+ * Resolve the platform zone's tag (ID). `CLOUDFLARE_ZONE_ID` wins if set;
+ * otherwise looked up by `CLOUDFLARE_ZONE_NAME` via `/zones?name=`. Cached
+ * for process lifetime — the zone doesn't move.
+ *
+ * Exported so `quotas/network-meter.ts` can use the same tag for CF Zone
+ * Analytics (per-project egress) without duplicating the env read + lookup.
+ */
+export async function resolvePlatformZoneId(): Promise<string> {
   if (cachedZoneId) return cachedZoneId;
   if (CF_ZONE_ID) {
     cachedZoneId = CF_ZONE_ID;
@@ -95,6 +103,26 @@ export function projectStableHost(slug: string): string {
     throw new Error('CLOUDFLARE_ZONE_NAME env var required to compose project stable host.');
   }
   return `${slug}.${CF_ZONE_NAME}`;
+}
+
+/**
+ * The platform CF API token used for DNS + (now) Zone Analytics calls.
+ * Exported so `quotas/network-meter.ts` can reuse the same token for the
+ * per-project egress query rather than re-reading the env var. Returns null
+ * when unset — callers gate on `isCloudflareDnsConfigured()` first.
+ */
+export function getPlatformCfToken(): string | null {
+  return CF_API_TOKEN ?? null;
+}
+
+/**
+ * The platform apex domain (`CLOUDFLARE_ZONE_NAME`). Exported so the
+ * per-project egress code can filter a project's custom domains down to
+ * those that live on the platform zone (only those are queryable with the
+ * platform token). Returns null when unset.
+ */
+export function getPlatformZoneName(): string | null {
+  return CF_ZONE_NAME ?? null;
 }
 
 /**
@@ -127,7 +155,7 @@ export async function ensureProjectDnsRecord(slug: string): Promise<EnsureResult
     console.warn('[cloudflare/dns] CLOUDFLARE_TUNNEL_ID not set — skipping ensureProjectDnsRecord');
     return null;
   }
-  const zoneId = await resolveZoneId();
+  const zoneId = await resolvePlatformZoneId();
   const host = projectStableHost(slug);
   const target = `${CF_TUNNEL_ID}.cfargotunnel.com`;
 
@@ -173,7 +201,7 @@ export async function deleteProjectDnsRecord(slug: string): Promise<{ host: stri
     console.warn('[cloudflare/dns] CLOUDFLARE_TUNNEL_ID not set — skipping deleteProjectDnsRecord');
     return { host: '', deleted: false };
   }
-  const zoneId = await resolveZoneId();
+  const zoneId = await resolvePlatformZoneId();
   const host = projectStableHost(slug);
 
   const existing = await cfApi<CfDnsRecord[]>('GET', `/zones/${zoneId}/dns_records?name=${encodeURIComponent(host)}`);

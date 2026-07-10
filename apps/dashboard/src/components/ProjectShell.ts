@@ -9,6 +9,7 @@ import { cacheState, readCachedProject, setCachedProject } from '../state/projec
 export type SectionKey =
   | 'overview'
   | 'deployments'
+  | 'usage'
   | 'members'
   | 'env-vars'
   | 'scripts'
@@ -21,10 +22,15 @@ export type SectionKey =
  * Single source of truth for the sidebar's nav items. Order here is order in
  * the sidebar. The `key` is also the URL segment under `/projects/:id/...`
  * (except `overview`, which lives at the bare `/projects/:id`).
+ *
+ * `usage` sits right after `deployments` — it's the natural "what is this
+ * project costing me" follow-up to the deploy list, and frequent checkers
+ * shouldn't have to scroll past Settings-shaped items to reach it.
  */
 const SECTIONS: { key: SectionKey; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'deployments', label: 'Deployments' },
+  { key: 'usage', label: 'Usage' },
   { key: 'members', label: 'Members' },
   { key: 'env-vars', label: 'Environment Variables' },
   { key: 'scripts', label: 'Scripts' },

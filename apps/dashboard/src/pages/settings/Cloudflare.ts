@@ -481,6 +481,8 @@ export function SettingsCloudflarePage(): VNode {
               'Token needs these permissions: ',
               strong('Account → Cloudflare Tunnel → Edit'),
               ', ',
+              strong('Account → Cloudflare Tunnel → Read'),
+              ' (for egress analytics — without it the Usage page stays blank with a CF authz error in logs), ',
               strong('Zone → Zone → Read'),
               ', ',
               strong('User → Memberships → Read'),

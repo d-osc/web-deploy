@@ -12,6 +12,19 @@ export interface AppManifestsInput {
   containerPort: number;
   host: string;
   envSecretName?: string;
+  /**
+   * Per-deploy resource caps applied to the container's
+   * `resources.limits` + `resources.requests`. Sourced from the project
+   * owner's per-deploy limit (admin override or platform default).
+   *
+   * `null` means "unlimited" — `resources.limits` for that dimension is
+   * OMITTED so the pod can burst above any cap. `resources.requests` always
+   * applies (a safe 256Mi / 200m floor when unlimited, or half the cap when
+   * finite) so the scheduler still has a meaningful hint to pack pods.
+   * Memory in MiB, CPU in millicores.
+   */
+  memoryMi: number | null;
+  cpuM: number | null;
 }
 
 const LABELS = (projectId: string, deploymentId: string) => ({
@@ -19,6 +32,44 @@ const LABELS = (projectId: string, deploymentId: string) => ({
   'web-deploy/project-id': projectId,
   'web-deploy/deployment-id': deploymentId,
 });
+
+/**
+ * Safe `resources.requests` fallback for the unlimited case. Half-of-cap is
+ * the right sizing when a cap exists (typical 2x overcommit); when there's no
+ * cap we still need a requests hint so the scheduler can pack pods. 256Mi /
+ * 200m is a conservative floor that fits typical small web apps while leaving
+ * headroom on the node.
+ */
+const FALLBACK_REQUEST_MEMORY_MI = 256;
+const FALLBACK_REQUEST_CPU_M = 200;
+
+/**
+ * Build the K8s container `resources` block from per-deploy caps. Each
+ * dimension (memory, CPU) is handled independently:
+ *
+ *   - finite cap → `limits.<dim>` = cap, `requests.<dim>` = cap / 2
+ *   - null (unlimited) → `limits.<dim>` omitted, `requests.<dim>` = fallback
+ *
+ * `limits` is omitted entirely when both dimensions are unlimited (cleaner
+ * manifest than `{ limits: {} }`).
+ */
+function buildResources(memoryMi: number | null, cpuM: number | null): {
+  limits?: { memory?: string; cpu?: string };
+  requests: { memory: string; cpu: string };
+} {
+  const limits =
+    memoryMi !== null || cpuM !== null
+      ? {
+          ...(memoryMi !== null ? { memory: `${memoryMi}Mi` } : {}),
+          ...(cpuM !== null ? { cpu: `${cpuM}m` } : {}),
+        }
+      : undefined;
+  const requests = {
+    memory: `${memoryMi !== null ? Math.round(memoryMi * 0.5) : FALLBACK_REQUEST_MEMORY_MI}Mi`,
+    cpu: `${cpuM !== null ? Math.round(cpuM * 0.5) : FALLBACK_REQUEST_CPU_M}m`,
+  };
+  return limits ? { limits, requests } : { requests };
+}
 
 export function createAppDeploymentManifest(input: AppManifestsInput): V1Deployment {
   const labels = LABELS(input.projectId, input.deploymentId);
@@ -54,6 +105,13 @@ export function createAppDeploymentManifest(input: AppManifestsInput): V1Deploym
               image: input.imageTag,
               imagePullPolicy: 'Always',
               ports: [{ containerPort: input.containerPort }],
+              // Per-deploy resource caps. `limits` enforce hard ceilings (the
+              // pod gets OOMKilled or CPU-throttled at this level) and are
+              // OMITTED for any dimension whose cap is `null` (= unlimited).
+              // `requests` always applies — when capped, it's half the cap
+              // (2x overcommit heuristic); when unlimited, it falls back to a
+              // safe 256Mi / 200m floor so the scheduler can still pack pods.
+              resources: buildResources(input.memoryMi, input.cpuM),
               // k8s considers the pod "ready" only after the readiness probe
               // returns 200, so `ready` actually means "serving traffic" — not
               // just "container started". Liveness restarts the pod if the app

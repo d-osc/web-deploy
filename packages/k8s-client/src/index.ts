@@ -35,6 +35,12 @@ import {
   streamPodLogs,
   type StreamPodLogsOptions,
 } from './logs.ts';
+import {
+  listAppPodMetrics,
+  parseMemoryToBytes,
+  parseCpuToCentiCores,
+  type PodMetricSnapshot,
+} from './metrics.ts';
 import type { V1Secret } from '@kubernetes/client-node';
 
 export {
@@ -70,4 +76,8 @@ export {
   findAppPodName,
   streamPodLogs,
   type StreamPodLogsOptions,
+  listAppPodMetrics,
+  parseMemoryToBytes,
+  parseCpuToCentiCores,
+  type PodMetricSnapshot,
 };

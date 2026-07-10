@@ -26,7 +26,14 @@ export const users = [
         "connectedAt": "2026-07-09T09:32:16.520Z",
         "isDefault": true
       }
-    ]
+    ],
+    "resourceUsage": {
+      "networkBytesThisMonth": 0,
+      "networkMonthAnchor": "2026-07-10T13:43:51.889Z",
+      "actualMemoryMi": 15,
+      "actualMetricsAt": "2026-07-10T19:16:03.393Z",
+      "actualCpuM": 10
+    }
   },
   {
     "id": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",
@@ -38,7 +45,14 @@ export const users = [
     "isAdmin": false,
     "active": true,
     "createdAt": "2026-07-01T15:32:55.690Z",
-    "lastLoginAt": "2026-07-01T15:32:55.690Z"
+    "lastLoginAt": "2026-07-01T15:32:55.690Z",
+    "resourceUsage": {
+      "networkBytesThisMonth": 0,
+      "networkMonthAnchor": "2026-07-10T13:43:51.889Z",
+      "actualMemoryMi": 0,
+      "actualCpuM": 0,
+      "actualMetricsAt": "2026-07-10T14:11:16.264Z"
+    }
   },
   {
     "id": "df1d9347-79b5-4b34-b5b1-79de3d19fcd8",
@@ -51,6 +65,13 @@ export const users = [
     "isAdmin": false,
     "active": true,
     "createdAt": "2026-07-09T14:49:58.039Z",
-    "lastLoginAt": "2026-07-09T14:50:45.103Z"
+    "lastLoginAt": "2026-07-09T14:50:45.103Z",
+    "resourceUsage": {
+      "networkBytesThisMonth": 0,
+      "networkMonthAnchor": "2026-07-10T13:43:51.889Z",
+      "actualMemoryMi": 0,
+      "actualCpuM": 0,
+      "actualMetricsAt": "2026-07-10T14:06:16.142Z"
+    }
   }
 ];

@@ -11,6 +11,7 @@ import { AuditLogPage } from './pages/AuditLog.ts';
 import { ProjectShell, type SectionKey } from './components/ProjectShell.ts';
 import { OverviewPage } from './pages/project/Overview.ts';
 import { DeploymentsPage } from './pages/project/Deployments.ts';
+import { ProjectUsagePage } from './pages/project/Usage.ts';
 import { MembersPage } from './pages/project/Members.ts';
 import { EnvVarsPage } from './pages/project/EnvVars.ts';
 import { ScriptsPage } from './pages/project/Scripts.ts';
@@ -21,6 +22,7 @@ import { SettingsPage as ProjectSettingsPage } from './pages/project/Settings.ts
 import { SettingsShell, type SettingsSectionKey } from './components/SettingsShell.ts';
 import { SettingsCloudflarePage } from './pages/settings/Cloudflare.ts';
 import { SettingsTokensPage } from './pages/settings/Tokens.ts';
+import { SettingsUsagePage } from './pages/settings/Usage.ts';
 import { SettingsInvitationsPage } from './pages/settings/Invitations.ts';
 import { SettingsClaimAdminPage } from './pages/settings/ClaimAdmin.ts';
 import { authState, isLoggedIn } from './state/auth.ts';
@@ -92,6 +94,16 @@ const routes: Route[] = [
         params.id as string,
         'deployments',
         DeploymentsPage({ projectId: params.id as string })
+      ),
+    beforeEnter: requireAuth,
+  },
+  {
+    path: '/projects/:id/usage',
+    component: (params: RouteParams) =>
+      projectTab(
+        params.id as string,
+        'usage',
+        ProjectUsagePage({ projectId: params.id as string })
       ),
     beforeEnter: requireAuth,
   },
@@ -196,6 +208,11 @@ const routes: Route[] = [
   {
     path: '/settings/tokens',
     component: () => settingsTab('tokens', SettingsTokensPage()),
+    beforeEnter: requireAuth,
+  },
+  {
+    path: '/settings/usage',
+    component: () => settingsTab('usage', SettingsUsagePage()),
     beforeEnter: requireAuth,
   },
   {

@@ -1,7 +1,7 @@
 import { div, h2, h3, p, button, input, select, option, label, strong, code, ul, ol, li, a, span, svgSvg, svgPath } from '@elitjs/el';
 import { reactive, createState, bindValue, computed } from '@elitjs/state';
 import type { VNode } from '@elitjs/core';
-import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, type Engine, type Framework, type CustomDomain, type CustomDomainDiagnosis, type CustomDomainProbe, type ProjectCloudflareStatus, type CloudflareAccountSummary, type PlatformCloudflareStatus } from '@web-deploy/shared-types';
+import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, DEFAULT_PROJECT_LIMITS, type Engine, type Framework, type CustomDomain, type CustomDomainDiagnosis, type CustomDomainProbe, type ProjectCloudflareStatus, type CloudflareAccountSummary, type PlatformCloudflareStatus, type ResourceLimits } from '@web-deploy/shared-types';
 import { api, ApiError } from '../../api/client.ts';
 import { authState } from '../../state/auth.ts';
 import { setCachedProject, clearCachedProject } from '../../state/project-cache.ts';
@@ -472,6 +472,27 @@ export function SettingsPage(props: { projectId: string }): VNode {
   // multiple swaps on top of each other.
   const cfBindingBusy = createState(false);
 
+  // ─── Resource limits state ────────────────────────────────────────────────
+  // Per-project override (admin/owner only). When `projectHasOverride` is
+  // false, the inputs show the inherited owner-or-platform values; saving
+  // writes a fresh override. "Reset to owner defaults" sends `null` to clear
+  // the override so the project re-inherits.
+  //
+  // We seed drafts from the project Usage endpoint (already returns the
+  // project's effective limits via computeProjectUsage). One extra GET per
+  // page load — cheap, and lets us reuse server-side defaulting logic
+  // rather than duplicating the three-tier resolution on the client.
+  const projectHasOverride = createState(false);
+  const limitsBusy = createState(false);
+  const limitsMessage = createState<{ kind: 'error' | 'success'; text: string } | null>(null);
+  const draftMaxMemoryMi = createState(String(DEFAULT_PROJECT_LIMITS.maxMemoryMi));
+  const draftMaxCpuM = createState(String(DEFAULT_PROJECT_LIMITS.maxCpuM));
+  const draftMaxDiskGi = createState(String(DEFAULT_PROJECT_LIMITS.maxDiskGi));
+  // Owner's user-level limits — the ceiling each project field is soft-capped
+  // against. Seeded from `usage.userLimits` (server returns the owner's
+  // effective limits, not the project's, so the UI can show "max: X").
+  const userLimits = createState<ResourceLimits>(DEFAULT_PROJECT_LIMITS);
+
   async function reload() {
     state.value = { kind: 'loading' };
     try {
@@ -499,6 +520,25 @@ export function SettingsPage(props: { projectId: string }): VNode {
       // servers (pre-M7.6); the section renders a CTA in that case.
       cloudflare.value = project.cloudflare ?? null;
       ownerId.value = project.ownerId ?? null;
+      // Resource limits: detect whether the project has its own override
+      // (vs inheriting from owner). The drafts are seeded from the project
+      // Usage endpoint because it returns the project's effective limits —
+      // this avoids duplicating the three-tier defaulting on the client.
+      projectHasOverride.value = project.resourceLimits !== undefined;
+      try {
+        const usage = await api.getProjectUsage(projectId);
+        // null (= unlimited) → empty string so the input shows the
+        // "Unlimited" placeholder and Save sends null back to the server.
+        draftMaxMemoryMi.value = usage.limits.maxMemoryMi === null ? '' : String(usage.limits.maxMemoryMi);
+        draftMaxCpuM.value = usage.limits.maxCpuM === null ? '' : String(usage.limits.maxCpuM);
+        draftMaxDiskGi.value = usage.limits.maxDiskGi === null ? '' : String(usage.limits.maxDiskGi);
+        userLimits.value = usage.userLimits;
+      } catch (err) {
+        // Fallback to platform defaults if the Usage endpoint is unreachable
+        // (older server without the endpoint, or transient network). The
+        // section still renders; the user can still edit + save.
+        console.error('[project/settings] failed to load effective limits:', err);
+      }
       state.value = {
         kind: 'ready',
         provider: project.gitSource.provider,
@@ -538,6 +578,113 @@ export function SettingsPage(props: { projectId: string }): VNode {
       domainMessage.value = { kind: 'error', text: (err as Error).message };
     } finally {
       cfBindingBusy.value = false;
+    }
+  }
+
+  /**
+   * Save the project's per-project resource-limits override. Sends only the
+   * 6 fields relevant at project scope (network is CF-account-attributed,
+   * hidden here, never sent). Server merges with current effective limits
+   * so omitted fields preserve their value.
+   *
+   * On success, flips `projectHasOverride` to true so the badge updates from
+   * "Using owner defaults" → "Using project-specific limits", and refreshes
+   * the project cache so other tabs (Usage) see the new caps.
+   */
+  async function onSaveResourceLimits(): Promise<void> {
+    if (limitsBusy.value) return;
+    limitsBusy.value = true;
+    limitsMessage.value = null;
+    try {
+      // Empty input → null (= unlimited). Valid number → that number. The
+      // server validates null is acceptable per field, so this stays a
+      // proper "unlimited" rather than being coerced to 0.
+      const parseDraft = (s: string, label: string): number | null => {
+        const trimmed = s.trim();
+        if (trimmed === '') return null;
+        const n = Number(trimmed);
+        if (!Number.isFinite(n) || n <= 0) {
+          throw new Error(`${label} must be a positive number or empty (unlimited)`);
+        }
+        return n;
+      };
+      const mem = parseDraft(draftMaxMemoryMi.value, 'Memory');
+      const cpu = parseDraft(draftMaxCpuM.value, 'CPU');
+      const disk = parseDraft(draftMaxDiskGi.value, 'Disk');
+      const patch: Partial<ResourceLimits> = {
+        maxMemoryMi: mem,
+        maxCpuM: cpu,
+        maxDiskGi: disk,
+      };
+      // Project limits can't exceed the owner's user-level ceilings — the
+      // admin sized the user on /users first; per-project caps should fit
+      // inside that envelope. If they need more, raise the user template.
+      // Skipped per-field when the corresponding ceiling is null (unlimited
+      // user template → no constraint to exceed).
+      const ceil = userLimits.value;
+      const over: string[] = [];
+      if (mem !== null && ceil.maxMemoryMi !== null && mem > ceil.maxMemoryMi) {
+        over.push(`memory ${mem} > ${ceil.maxMemoryMi}`);
+      }
+      if (cpu !== null && ceil.maxCpuM !== null && cpu > ceil.maxCpuM) {
+        over.push(`CPU ${cpu} > ${ceil.maxCpuM}`);
+      }
+      if (disk !== null && ceil.maxDiskGi !== null && disk > ceil.maxDiskGi) {
+        over.push(`disk ${disk} > ${ceil.maxDiskGi}`);
+      }
+      if (over.length > 0) {
+        throw new Error(
+          `Exceeds your user limit (${over.join('; ')}). Raise the user template on /users first.`
+        );
+      }
+      const updated = await api.updateProject(projectId, { resourceLimits: patch });
+      projectHasOverride.value = updated.resourceLimits !== undefined;
+      setCachedProject(updated);
+      limitsMessage.value = {
+        kind: 'success',
+        text: 'Resource limits saved. New deploys will use these caps.',
+      };
+    } catch (err) {
+      limitsMessage.value = {
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : (err as Error).message,
+      };
+    } finally {
+      limitsBusy.value = false;
+    }
+  }
+
+  /**
+   * Clear the per-project resource-limits override. Sends `null` to the
+   * PATCH endpoint; the project re-inherits the owner's limits (or platform
+   * defaults if the owner has no override either). Drafts reseed on next
+   * reload — we trigger that immediately so the inputs visibly snap back.
+   */
+  async function onResetResourceLimits(): Promise<void> {
+    if (limitsBusy.value) return;
+    limitsBusy.value = true;
+    limitsMessage.value = null;
+    try {
+      const updated = await api.updateProject(projectId, { resourceLimits: null });
+      projectHasOverride.value = updated.resourceLimits !== undefined;
+      setCachedProject(updated);
+      // Reseed drafts from the freshly-resolved effective limits.
+      const usage = await api.getProjectUsage(projectId);
+      draftMaxMemoryMi.value = usage.limits.maxMemoryMi === null ? '' : String(usage.limits.maxMemoryMi);
+      draftMaxCpuM.value = usage.limits.maxCpuM === null ? '' : String(usage.limits.maxCpuM);
+      draftMaxDiskGi.value = usage.limits.maxDiskGi === null ? '' : String(usage.limits.maxDiskGi);
+      userLimits.value = usage.userLimits;
+      limitsMessage.value = {
+        kind: 'success',
+        text: 'Reset to owner defaults. New deploys will use the inherited caps.',
+      };
+    } catch (err) {
+      limitsMessage.value = {
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : (err as Error).message,
+      };
+    } finally {
+      limitsBusy.value = false;
     }
   }
 
@@ -1086,6 +1233,111 @@ export function SettingsPage(props: { projectId: string }): VNode {
             `Provider stays fixed at ${s.provider}. Use Delete project (below) + Create to switch providers.`,
           ),
         ),
+        // ─── Resource limits section ────────────────────────────────────────
+        // Owner-or-admin only. Six inputs (network hidden — project-scoped
+        // network is meaningless since egress is CF-account-attributed). When
+        // the project has its own override, badge shows "project-specific";
+        // otherwise "inherited from owner". "Reset to owner defaults" clears
+        // the override (sends null). Wrapped in a reactive over authState.user
+        // + ownerId so the badge + section re-render correctly on auth state
+        // changes (not that those happen often, but defensive).
+        reactive(
+          computed(
+            [authState.user, ownerId],
+            (me, oid) => ({ me, oid })
+          ),
+          ({ me, oid }) => {
+            // Hide the whole section for non-owners (and non-admins). Viewers
+            // still see the limits read-only on the Usage tab.
+            const isOwner = me != null && oid != null && me.id === oid;
+            const canEdit = isOwner || me?.isAdmin === true;
+            if (!canEdit) return null;
+            return Section(
+              {
+                title: 'Resource limits',
+                subtitle:
+                  "Per-project ceilings applied at deploy time. When no override is set, the project inherits the owner's limits (or platform defaults). Network is not shown here — it's metered per CF account on /settings/usage.",
+              },
+              // Status badge: project-specific vs inherited. Drives the
+              // "Reset to owner defaults" button's visibility too — only
+              // meaningful when there's an override to clear.
+              reactive(projectHasOverride, (has) =>
+                div(
+                  { className: 'settings__hint' },
+                  has
+                    ? 'Using project-specific limits. Save to update them or reset to re-inherit.'
+                    : "No project-specific limits set — inheriting the owner's limits (or platform defaults). Editing + Save creates an override."
+                )
+              ),
+              div(
+                { className: 'resource-limits-grid' },
+                LimitsField({
+                  label: 'Project memory (MiB)',
+                  defaultValue: DEFAULT_PROJECT_LIMITS.maxMemoryMi,
+                  maxValue: userLimits.value.maxMemoryMi,
+                  state: draftMaxMemoryMi,
+                  disabled: limitsBusy.value,
+                }),
+                LimitsField({
+                  label: 'Project CPU (m)',
+                  defaultValue: DEFAULT_PROJECT_LIMITS.maxCpuM,
+                  maxValue: userLimits.value.maxCpuM,
+                  state: draftMaxCpuM,
+                  disabled: limitsBusy.value,
+                }),
+                LimitsField({
+                  label: 'Disk ceiling (GiB)',
+                  defaultValue: DEFAULT_PROJECT_LIMITS.maxDiskGi,
+                  maxValue: userLimits.value.maxDiskGi,
+                  state: draftMaxDiskGi,
+                  disabled: limitsBusy.value,
+                })
+              ),
+              reactive(limitsMessage, (msg) =>
+                msg
+                  ? p(
+                      { className: msg.kind === 'error' ? 'form__error' : 'envvar__success' },
+                      msg.text
+                    )
+                  : null
+              ),
+              div(
+                { className: 'resource-limits-actions' },
+                reactive(
+                  computed(
+                    [projectHasOverride, limitsBusy],
+                    (has, busy) => ({ has, busy })
+                  ),
+                  ({ has, busy }) =>
+                    has
+                      ? button(
+                          {
+                            className: 'btn',
+                            onclick: () => {
+                              void onResetResourceLimits();
+                            },
+                            disabled: busy,
+                          },
+                          'Reset to owner defaults'
+                        )
+                      : null
+                ),
+                reactive(limitsBusy, (busy) =>
+                  button(
+                    {
+                      className: 'btn btn--primary',
+                      onclick: () => {
+                        void onSaveResourceLimits();
+                      },
+                      disabled: busy,
+                    },
+                    busy ? 'Saving…' : 'Save limits'
+                  )
+                )
+              )
+            );
+          }
+        ),
         // ─── Custom domains section ─────────────────────────────────────────
         // Consolidated into a single Section so the card chrome (border +
         // title + subtitle) wraps every sub-piece. Two top-level branches:
@@ -1574,6 +1826,51 @@ export function SettingsPage(props: { projectId: string }): VNode {
 }
 
 // ─── Inline icons ────────────────────────────────────────────────────────
+
+/**
+ * LimitsField — single labeled number input for the Resource limits Section.
+ * Mirrors the pattern in `settings/ResourceLimitsEditor.ts`'s `Field` helper
+ * (uncontrolled input seeded from a `createState<string>`; oninput writes back
+ * to state). Hint line shows the platform default + the owner's user-level
+ * ceiling so the user has a reference point without having to look it up.
+ *
+ * Empty input (= "unlimited") is the legitimate null state — placeholder text
+ * shows "Unlimited", and `maxValue === null` (= owner ceiling unlimited)
+ * suppresses the `max` attribute and renders "Unlimited" on the hint line.
+ */
+function LimitsField(props: {
+  label: string;
+  defaultValue: number | null;
+  maxValue: number | null;
+  state: ReturnType<typeof createState<string>>;
+  disabled: boolean;
+}): VNode {
+  return div(
+    { className: 'resource-limits-field' },
+    label({ className: 'resource-limits-field__label' }, props.label),
+    reactive(props.state, (v) =>
+      input({
+        type: 'number',
+        className: 'settings__input',
+        min: '0',
+        ...(props.maxValue !== null ? { max: String(props.maxValue) } : {}),
+        placeholder: 'Unlimited',
+        value: v,
+        disabled: props.disabled,
+        oninput: (e: Event) => {
+          props.state.value = (e.target as HTMLInputElement).value;
+        },
+      })
+    ),
+    span(
+      { className: 'resource-limits-field__hint' },
+      'default: ',
+      strong(props.defaultValue === null ? 'Unlimited' : String(props.defaultValue)),
+      ' · max: ',
+      strong(props.maxValue === null ? 'Unlimited' : String(props.maxValue))
+    )
+  );
+}
 
 /**
  * Gear / cog icon for the Settings page header. Matches the inline-icon

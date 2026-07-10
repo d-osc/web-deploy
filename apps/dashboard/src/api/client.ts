@@ -43,6 +43,9 @@ import type {
   CustomDomainDiagnosis,
   CustomDomainProbe,
   CustomDomainReprobeResult,
+  ResourceLimits,
+  MyUsageResponse,
+  ProjectUsageResponse,
 } from '@web-deploy/shared-types';
 import { clearToken, getToken } from '../state/auth.ts';
 
@@ -144,6 +147,12 @@ export const api = {
   getPublicConfig: () => apiFetch<PublicConfigResponse>('/api/config'),
   // ─── Current user / self ────────────────────────────────────────────────
   getMe: () => apiFetch<CurrentUserResponse>('/api/me'),
+  /**
+   * Effective resource limits + on-demand-computed usage for the current user.
+   * Powers the /settings/usage page. Memory/CPU/disk are summed from live
+   * records; network carries a persisted monthly-anchored counter.
+   */
+  getMyUsage: () => apiFetch<MyUsageResponse>('/api/me/usage'),
   logout: () => apiFetch<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
   claimAdmin: (claimToken: string) =>
     apiFetch<{ token: string; user: CurrentUserResponse; reassignedProjects: number }>(
@@ -200,6 +209,18 @@ export const api = {
     apiFetch<User>(`/api/users/${id}/activate`, { method: 'POST' }),
   deactivateUser: (id: string) =>
     apiFetch<User>(`/api/users/${id}/deactivate`, { method: 'POST' }),
+  /**
+   * Admin override of a user's per-deploy + aggregate resource ceilings.
+   * Patch is partial — absent fields inherit the current effective value
+   * (admin override if set, otherwise platform default). Returns the updated
+   * user record (resourceLimits may be `undefined` if the patch matched the
+   * platform default and so the override was cleared).
+   */
+  setUserResourceLimits: (id: string, patch: Partial<ResourceLimits>) =>
+    apiFetch<User>(`/api/users/${id}/resource-limits`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
   // ─── Project members ─────────────────────────────────────────────────────
   listMembers: async (projectId: string): Promise<ProjectMember[]> => {
     const r = await apiFetch<ProjectMemberListResponse>(
@@ -231,6 +252,8 @@ export const api = {
     return r.projects;
   },
   getProject: (id: string) => apiFetch<Project>(`/api/projects/${id}`),
+  getProjectUsage: (id: string) =>
+    apiFetch<ProjectUsageResponse>(`/api/projects/${id}/usage`),
   updateProject: (id: string, patch: ProjectUpdateRequest) =>
     apiFetch<Project>(`/api/projects/${id}`, {
       method: 'PATCH',

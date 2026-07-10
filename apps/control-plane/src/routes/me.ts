@@ -2,6 +2,7 @@ import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import type {
   ApiError,
   CurrentUserResponse,
+  MyUsageResponse,
   PatCreateRequest,
   PatCreateResponse,
   PatListResponse,
@@ -26,6 +27,14 @@ import {
 import { listPendingForUser, toPublicInvitation } from '../db/invitations.ts';
 import type { InvitationListResponse } from '@web-deploy/shared-types';
 import { appendEvent, clientIp } from '../db/audit-log.ts';
+import {
+  computeCpuUsage,
+  computeDiskUsageGi,
+  computeMemoryUsage,
+  countRunningDeploys,
+  getEffectiveLimits,
+  readNetworkUsage,
+} from '../quotas/usage.ts';
 
 function toCurrentUser(user: User): CurrentUserResponse {
   return {
@@ -312,4 +321,50 @@ export function registerMeRoutes(api: ServerRouter): void {
     ctx.res.json({ loggedOut: true });
     void config; // placeholder ref; real PAT-revoke-on-logout is a future slice
   });
+
+  // GET /api/me/usage — effective limits + on-demand-computed usage for the
+  // dashboard's /settings/usage page. Memory/CPU/disk are summed from live
+  // deployment + project records; network is the persisted CF Analytics
+  // counter (with lazy monthly reset applied). The response shape is a single
+  // object so the UI can render four meters from one fetch.
+  api.get('/api/me/usage', async (ctx: ServerRouteContext) => {
+    const user = requireAuth(ctx);
+    if (!user) return;
+    if (!requirePatScope(ctx, 'read')) return;
+    const limits = getEffectiveLimits(user);
+    const [memoryMi, cpuM, diskGi, net, runningDeployments] = await Promise.all([
+      computeMemoryUsage(user.id),
+      computeCpuUsage(user.id),
+      computeDiskUsageGi(user.id),
+      readNetworkUsage(user),
+      countRunningDeploys(user.id),
+    ]);
+    const response: MyUsageResponse = {
+      limits,
+      usage: {
+        memoryMi,
+        cpuM,
+        runningDeployments,
+        diskGi,
+        networkBytes: net.bytes,
+        networkMonthAnchor: net.monthAnchor,
+        resetsAt: nextMonthAnchor(net.monthAnchor),
+        networkLastRefreshedAt: user.resourceUsage?.networkLastRefreshedAt,
+        actualMemoryMi: user.resourceUsage?.actualMemoryMi,
+        actualCpuM: user.resourceUsage?.actualCpuM,
+        actualMetricsAt: user.resourceUsage?.actualMetricsAt,
+      },
+    };
+    ctx.res.json(response);
+  });
+}
+
+/**
+ * ISO timestamp for the start of the month AFTER the given anchor — the date
+ * the network counter will next reset. Used in the /api/me/usage response so
+ * the dashboard can render "Resets on <date>".
+ */
+function nextMonthAnchor(currentAnchorIso: string): string {
+  const anchor = new Date(currentAnchorIso);
+  return new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1).toISOString();
 }
