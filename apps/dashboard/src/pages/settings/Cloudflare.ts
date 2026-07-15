@@ -34,6 +34,10 @@ export function SettingsCloudflarePage(): VNode {
   // alert() on failure.
   const newCfLabel = createState('');
   const newCfApiToken = createState('');
+  // Wildcard base domain for the account's tunnel ingress (e.g. "myapp.com"
+  // → ingress rule "*.myapp.com"). Required — the Add flow refuses to submit
+  // without it. Lowercased + trimmed before submission.
+  const newCfDomain = createState('');
   // Inline edit-account state. Only one account is editable at a time —
   // editingAccountId holds the in-flight account's id (or null); the row's
   // markup switches between view and edit by reactive-comparing acct.id.
@@ -49,6 +53,9 @@ export function SettingsCloudflarePage(): VNode {
   const editingApiToken = createState('');
   const editingTunnelId = createState('');
   const editingTunnelSecret = createState('');
+  // Seeded with the account's current wildcard base domain. Empty input on
+  // Save means "leave unchanged" — matches server semantics.
+  const editingDomain = createState('');
   // Toggle: "create a new tunnel" (default) vs "adopt an existing tunnel".
   const useExistingTunnel = createState(false);
   const newCfTunnelId = createState('');
@@ -87,6 +94,14 @@ export function SettingsCloudflarePage(): VNode {
   async function onAddCloudflareAccount(e: Event) {
     e.preventDefault();
     if (cfBusy.value || !newCfApiToken.value.trim()) return;
+    // Domain is required — it drives the wildcard ingress rule created on
+    // the tunnel (`*.<domain>`). Same gate server-side, but failing here
+    // avoids the round-trip.
+    const domainValue = newCfDomain.value.trim().toLowerCase();
+    if (!domainValue) {
+      cfFormError.value = 'Domain is required (a wildcard ingress rule *.<domain> will be created on the tunnel).';
+      return;
+    }
     // When the adopt toggle is on, require BOTH fields. The server also
     // enforces this, but failing client-side avoids the round-trip.
     const adoptTunnel = useExistingTunnel.value;
@@ -103,6 +118,7 @@ export function SettingsCloudflarePage(): VNode {
       await api.addCloudflareAccount(
         newCfApiToken.value.trim(),
         newCfLabel.value.trim(),
+        domainValue,
         adoptTunnel
           ? {
               tunnelId: newCfTunnelId.value.trim(),
@@ -112,6 +128,7 @@ export function SettingsCloudflarePage(): VNode {
       );
       newCfApiToken.value = '';
       newCfLabel.value = '';
+      newCfDomain.value = '';
       newCfTunnelId.value = '';
       newCfTunnelSecret.value = '';
       useExistingTunnel.value = false;
@@ -215,6 +232,7 @@ export function SettingsCloudflarePage(): VNode {
     editingApiToken.value = '';
     editingTunnelId.value = acct.tunnelId;
     editingTunnelSecret.value = '';
+    editingDomain.value = acct.domain || '';
   }
 
   function onCancelEditAccount() {
@@ -224,6 +242,7 @@ export function SettingsCloudflarePage(): VNode {
     editingApiToken.value = '';
     editingTunnelId.value = '';
     editingTunnelSecret.value = '';
+    editingDomain.value = '';
   }
 
   /**
@@ -238,6 +257,9 @@ export function SettingsCloudflarePage(): VNode {
     const trimmedTunnelId = editingTunnelId.value.trim();
     const trimmedApiToken = editingApiToken.value.trim();
     const trimmedTunnelSecret = editingTunnelSecret.value.trim();
+    // Domain: trim + lowercase so the comparison matches the server's
+    // normalized form. Empty stays empty (= "leave unchanged" server-side).
+    const trimmedDomain = editingDomain.value.trim().toLowerCase();
 
     if (!trimmedLabel) return; // server would no-op; catch client-side
 
@@ -246,18 +268,28 @@ export function SettingsCloudflarePage(): VNode {
       apiToken?: string;
       tunnelId?: string;
       tunnelSecret?: string;
+      domain?: string;
     } = {};
     if (trimmedLabel !== (acct.label || '')) patch.label = trimmedLabel;
     if (trimmedTunnelId !== acct.tunnelId) patch.tunnelId = trimmedTunnelId;
     // Secret fields: send only when user typed something.
     if (trimmedApiToken) patch.apiToken = trimmedApiToken;
     if (trimmedTunnelSecret) patch.tunnelSecret = trimmedTunnelSecret;
+    // Domain: send only when the user typed a NEW non-empty value that
+    // differs from current. Empty input = "leave unchanged" (matches
+    // server semantics). To clear a wildcard entirely, the user must
+    // remove + re-add the account — clearing via edit would be too easy
+    // to trigger by accident.
+    if (trimmedDomain && trimmedDomain !== (acct.domain || '')) {
+      patch.domain = trimmedDomain;
+    }
 
     if (
       patch.label === undefined &&
       patch.apiToken === undefined &&
       patch.tunnelId === undefined &&
-      patch.tunnelSecret === undefined
+      patch.tunnelSecret === undefined &&
+      patch.domain === undefined
     ) {
       // Nothing actually changed — bail without a network call.
       editingAccountId.value = null;
@@ -355,6 +387,24 @@ export function SettingsCloudflarePage(): VNode {
                                 { className: 'cf-account-edit__field' },
                                 span(
                                   { className: 'cf-account-edit__label' },
+                                  'Domain',
+                                  span(
+                                    { className: 'cf-account-edit__hint muted' },
+                                    ' (wildcard *.<domain> on the tunnel — leave blank to keep current)'
+                                  )
+                                ),
+                                input({
+                                  type: 'text',
+                                  className: 'cf-account-edit__input',
+                                  placeholder: 'e.g. myapp.com → *.myapp.com',
+                                  autocomplete: 'off',
+                                  ...bindValue(editingDomain),
+                                })
+                              ),
+                              label(
+                                { className: 'cf-account-edit__field' },
+                                span(
+                                  { className: 'cf-account-edit__label' },
                                   'Tunnel ID',
                                   span(
                                     { className: 'cf-account-edit__hint muted' },
@@ -405,7 +455,14 @@ export function SettingsCloudflarePage(): VNode {
                           { className: 'muted' },
                           ' · CNAME ',
                           code(acct.cnameTarget)
-                        )
+                        ),
+                        acct.domain
+                          ? span(
+                              { className: 'muted' },
+                              ' · Wildcard ',
+                              code(`*.${acct.domain}`)
+                            )
+                          : div()
                       )
                     ),
                     div(
@@ -502,6 +559,12 @@ export function SettingsCloudflarePage(): VNode {
               placeholder: 'Label (e.g. Personal, Work production)',
               autocomplete: 'off',
               ...bindValue(newCfLabel),
+            }),
+            input({
+              type: 'text',
+              placeholder: 'Base domain for wildcard ingress (e.g. myapp.com → *.myapp.com)',
+              autocomplete: 'off',
+              ...bindValue(newCfDomain),
             }),
             input({
               type: 'password',

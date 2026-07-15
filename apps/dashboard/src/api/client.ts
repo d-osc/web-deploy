@@ -346,14 +346,15 @@ export const api = {
   addCloudflareAccount: (
     apiToken: string,
     label: string = '',
+    domain: string = '',
     existingTunnel?: { tunnelId: string; tunnelSecret: string }
   ) =>
     apiFetch<CloudflareAccountSummary>('/api/me/cloudflare/accounts', {
       method: 'POST',
       body: JSON.stringify(
         existingTunnel
-          ? { apiToken, label, ...existingTunnel }
-          : { apiToken, label }
+          ? { apiToken, label, domain, ...existingTunnel }
+          : { apiToken, label, domain }
       ),
     }),
   updateCloudflareAccount: (
@@ -363,6 +364,7 @@ export const api = {
       apiToken?: string;
       tunnelId?: string;
       tunnelSecret?: string;
+      domain?: string;
     }
   ) =>
     apiFetch<CloudflareAccountSummary>(`/api/me/cloudflare/accounts/${id}`, {

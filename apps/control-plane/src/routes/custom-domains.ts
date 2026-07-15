@@ -15,6 +15,7 @@ import {
 import { appendEvent, clientIp } from '../db/audit-log.ts';
 import {
   ensureTunnelHostnameRule,
+  hostnameCoveredByRules,
   listTunnelIngressRules,
   removeTunnelHostnameRule,
   userTunnelCnameTarget,
@@ -445,12 +446,28 @@ export function registerCustomDomainRoutes(api: ServerRouter): void {
       let tunnelError: string | null = null;
       let ingressError: string | null = null;
       try {
-        await ensureTunnelHostnameRule(
+        // If a wildcard ingress rule on this tunnel already covers the
+        // hostname (e.g. `*.d-osc.com` set up at Settings → Cloudflare),
+        // piggyback on it instead of creating a redundant per-host rule.
+        // Same effect on routing — wildcard subsumes the per-host match.
+        const existingRules = await listTunnelIngressRules(
           ownerCreds.apiToken,
           ownerCreds.accountId,
-          ownerCreds.tunnelId,
-          hostname
+          ownerCreds.tunnelId
         );
+        const coverage = hostnameCoveredByRules(hostname, existingRules);
+        if (coverage.covered) {
+          console.log(
+            `[custom-domains] ${hostname} already covered by tunnel rule '${coverage.byRule}' — skipping per-host rule creation`
+          );
+        } else {
+          await ensureTunnelHostnameRule(
+            ownerCreds.apiToken,
+            ownerCreds.accountId,
+            ownerCreds.tunnelId,
+            hostname
+          );
+        }
       } catch (err) {
         tunnelError = `Tunnel rule provisioning failed: ${(err as Error).message.slice(0, 200)}`;
       }
@@ -600,17 +617,19 @@ export function registerCustomDomainRoutes(api: ServerRouter): void {
     const next = projects.map((p) => (p.id === projectId ? updatedProject : p));
     await saveProjects(next);
 
-    // Best-effort cleanup of CF Tunnel rule on the project's selected tunnel.
-    // Logged not awaited so the API responds quickly; failure here leaves an
-    // orphan rule in the tunnel config but doesn't affect routing (the CNAME
-    // is gone or being removed by the user, so the rule just never matches).
+    // Determinate cleanup of CF Tunnel rule on the project's selected tunnel:
+    // awaited (with catch+log so failure doesn't break the response) so the
+    // response doesn't return until CF confirms the rule is gone. This
+    // guarantees the domain stops routing through the tunnel immediately,
+    // rather than relying on the user's CNAME going away. Consistent with
+    // the delete-project handler's CF cleanup loop.
     //
     // Resolved creds may be missing (owner removed the bound account, or
     // platform default not configured) — skip CF cleanup in that case; the
     // orphaned rule is harmless because the tunnel itself is gone server-side.
     const projectCreds = await getProjectCloudflareCreds(existing);
     if (projectCreds) {
-      void removeTunnelHostnameRule(
+      await removeTunnelHostnameRule(
         projectCreds.apiToken,
         projectCreds.accountId,
         projectCreds.tunnelId,
@@ -619,11 +638,11 @@ export function registerCustomDomainRoutes(api: ServerRouter): void {
         console.error(`[custom-domains] removeTunnelHostnameRule ${hostname}:`, err)
       );
     }
-    // Patch the Ingress to drop this hostname's rule. Failure here leaves a
-    // dangling Host rule that would route to a stable Service that no longer
-    // claims this domain — but the CNAME going away at the user's registrar
-    // means DNS won't resolve here anyway, so it's mostly harmless.
-    void applyCustomDomainsToIngress(projectId, existing.slug, remainingHosts).catch((err) =>
+    // Patch the Ingress to drop this hostname's rule. Also awaited for the
+    // same determinism reason — the response should not return until k8s
+    // confirms the Host rule is gone, so the next request to this hostname
+    // is guaranteed to hit nginx's 404 instead of the just-removed backend.
+    await applyCustomDomainsToIngress(projectId, existing.slug, remainingHosts).catch((err) =>
       console.error(`[custom-domains] applyCustomDomainsToIngress on remove ${hostname}:`, err)
     );
 
@@ -730,7 +749,14 @@ export function registerCustomDomainRoutes(api: ServerRouter): void {
         tunnelRuleError = (err as Error).message.slice(0, 200);
       }
     }
-    const hasRuleForHostname = rules.some((r) => r.hostname === hostname);
+    // Tunnel rule check — exact match OR wildcard coverage (e.g. the
+    // hostname is `test.d-osc.com` and the tunnel has `*.d-osc.com`).
+    // Both mean CF Tunnel will route the request; diagnose should report
+    // either as "rule present" so the user isn't told to re-add a per-host
+    // rule they don't need.
+    const coverage = hostnameCoveredByRules(hostname, rules);
+    const hasRuleForHostname = coverage.covered;
+    const coveredByWildcard = coverage.covered && coverage.byRule !== hostname;
 
     // k8s routing check — the layer AFTER cloudflared. CF Tunnel forwards
     // to ingress-nginx, which needs (a) an Ingress rule for this hostname
@@ -803,6 +829,7 @@ export function registerCustomDomainRoutes(api: ServerRouter): void {
       },
       tunnelRules: {
         hasRuleForHostname,
+        coveredByWildcard,
         rules,
         error: tunnelRuleError,
       },
@@ -893,12 +920,28 @@ export function registerCustomDomainRoutes(api: ServerRouter): void {
     let tunnelRuleError: string | null = null;
     if (creds) {
       try {
-        await ensureTunnelHostnameRule(
+        // Match verify's wildcard-aware skip: if an existing rule (exact or
+        // wildcard) already routes this hostname, don't add a per-host rule.
+        // The reprobe caller still wants the truth, so we report success on
+        // coverage even though we didn't write a new rule.
+        const existingRules = await listTunnelIngressRules(
           creds.apiToken,
           creds.accountId,
-          creds.tunnelId,
-          hostname
+          creds.tunnelId
         );
+        const coverage = hostnameCoveredByRules(hostname, existingRules);
+        if (coverage.covered) {
+          console.log(
+            `[custom-domains] reprobe: ${hostname} already covered by tunnel rule '${coverage.byRule}' — skipping per-host rule creation`
+          );
+        } else {
+          await ensureTunnelHostnameRule(
+            creds.apiToken,
+            creds.accountId,
+            creds.tunnelId,
+            hostname
+          );
+        }
         tunnelRuleEnsured = true;
       } catch (err) {
         tunnelRuleError = (err as Error).message.slice(0, 200);

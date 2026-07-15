@@ -345,6 +345,48 @@ export async function listTunnelIngressRules(
 }
 
 /**
+ * Whether a hostname is already routed by one of the given ingress rules —
+ * either by an exact-match rule (`hostname === rule.hostname`) or by a
+ * wildcard rule (`*.<parent-domain>` covering a single label under it).
+ *
+ * Used by the custom-domain verify/reprobe/diagnose flow to skip redundant
+ * `ensureTunnelHostnameRule` calls when the user already added a wildcard
+ * ingress at Settings → Cloudflare (e.g. `*.d-osc.com` from the platform
+ * default, or `*.myapp.com` from a personal account). The wildcard routes
+ * the hostname; adding a per-host rule on top is wasted config.
+ *
+ * Single-level match: `*.example.com` covers `foo.example.com` but NOT
+ * `foo.bar.example.com` — matches DNS wildcard semantics. CF Tunnel's
+ * public-hostname wildcards behave the same way.
+ *
+ * Pure so callers can unit-test routing decisions without hitting CF.
+ */
+export function hostnameCoveredByRules(
+  hostname: string,
+  rules: Array<{ hostname?: string; service: string }>
+): { covered: boolean; byRule?: string } {
+  const h = hostname.toLowerCase();
+  for (const rule of rules) {
+    if (!rule.hostname) continue;
+    const rh = rule.hostname.toLowerCase();
+    if (rh === h) return { covered: true, byRule: rh };
+    if (rh.startsWith('*.')) {
+      // suffix includes the leading dot: ".example.com"
+      const suffix = rh.slice(1);
+      if (h.endsWith(suffix) && h.length > suffix.length) {
+        // prefix is the part before the suffix — must not contain a dot
+        // (single-label subdomain only, matching DNS wildcard semantics).
+        const prefix = h.slice(0, h.length - suffix.length);
+        if (!prefix.includes('.')) {
+          return { covered: true, byRule: rh };
+        }
+      }
+    }
+  }
+  return { covered: false };
+}
+
+/**
  * Idempotent: ensure a Public Hostname ingress rule exists for `hostname`
  * on the given tunnel, pointing at ingress-nginx. Preserves all existing
  * rules + the catch-all 404 (must always be last).

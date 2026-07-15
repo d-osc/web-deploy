@@ -6078,5 +6078,14 @@ export const events = [
       "harborRepoDeleted": true
     },
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "a6170c35-267c-4d25-9bb0-6ce7882b820b",
+    "timestamp": "2026-07-15T14:43:44.766Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "user.cloudflare.account.remove",
+    "targetResourceId": "570e1727-c8ea-4439-8b72-413d97d616cb",
+    "ipAddress": "127.0.0.1"
   }
 ];

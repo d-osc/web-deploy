@@ -167,7 +167,9 @@ function diagnosisPanel(
           { className: 'check__label' },
           strong('Tunnel rule: '),
           ruleOk
-            ? `Public Hostname rule exists (${d.tunnelRules.rules.length} total on tunnel)`
+            ? d.tunnelRules.coveredByWildcard
+              ? `Routed via wildcard rule — no per-host rule needed (${d.tunnelRules.rules.length} total on tunnel)`
+              : `Public Hostname rule exists (${d.tunnelRules.rules.length} total on tunnel)`
             : d.tunnelRules.error
               ? `CF API error: ${d.tunnelRules.error}`
               : 'rule missing — Re-provision will add it'

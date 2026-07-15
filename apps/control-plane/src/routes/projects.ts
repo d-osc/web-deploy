@@ -1439,9 +1439,19 @@ export function registerProjectRoutes(api: ServerRouter): void {
     // operator tunnel). The Ingress Host rules are torn down by
     // teardownProjectStableRouting below (it deletes the whole Ingress, which
     // covers all hostnames — stable + custom — in one shot). Tunnel rules
-    // are per-hostname so we have to iterate. Best-effort; orphaned tunnel
-    // rules don't break anything (the user's CNAME going away means DNS
-    // stops resolving here), but leaving them accumulates cruft.
+    // are per-hostname so we have to iterate.
+    //
+    // Determinate: each removal is awaited (with per-domain catch+log so one
+    // failure doesn't abort the loop) so the response doesn't go back until
+    // CF confirms the rules are gone. This guarantees the domain stops
+    // working at the CF layer too, not just at the k8s/Ingress layer — a
+    // subsequent request returns CF error 1033 (no route) instead of relying
+    // on nginx's 404.
+    //
+    // For wildcard-covered hostnames, removeTunnelHostnameRule is a no-op
+    // (no per-host rule exists); the wildcard rule stays because it's
+    // account-level and may serve other projects. The k8s Ingress deletion
+    // is what breaks wildcard-covered domains (nginx 404).
     //
     // The resolved CF account (M7.6: project.cloudflareAccountId → owner's
     // account or platform default) may be missing — bound account removed
@@ -1450,7 +1460,7 @@ export function registerProjectRoutes(api: ServerRouter): void {
     const projectCreds = await getProjectCloudflareCreds(existing);
     if (projectCreds) {
       for (const d of existing.customDomains ?? []) {
-        void removeTunnelHostnameRule(
+        await removeTunnelHostnameRule(
           projectCreds.apiToken,
           projectCreds.accountId,
           projectCreds.tunnelId,

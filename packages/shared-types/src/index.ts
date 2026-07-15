@@ -1262,6 +1262,13 @@ export interface CloudflareAccount {
    * `TUNNEL_TOKEN` (`base64(JSON({a, t, s}))`). NEVER returned to the client.
    */
   tunnelSecret: string;
+  /**
+   * Base domain the wildcard ingress rule (`*.<domain>`) was created for at
+   * add time. Optional only because records created before the wildcard-
+   * on-add feature don't have it; new records always do. Editable via
+   * PATCH — changing it swaps the tunnel's wildcard ingress rule.
+   */
+  domain?: string;
   /** ISO timestamp of when this account was connected. */
   connectedAt: string;
 }
@@ -1277,6 +1284,12 @@ export interface CloudflareAccountSummary {
   label: string;
   accountId: string;
   tunnelId: string;
+  /**
+   * Base domain the wildcard ingress rule (`*.<domain>`) was created for.
+   * Empty string for accounts added before the wildcard-on-add feature.
+   * Surfaced so the edit form can seed its domain field.
+   */
+  domain: string;
   /** `<tunnelId>.cfargotunnel.com` — what users CNAME their custom domain at. */
   cnameTarget: string;
 }
@@ -1344,6 +1357,13 @@ export interface CustomDomainDiagnosis {
   tunnelRules: {
     /** True when a rule with this hostname exists on the tunnel. */
     hasRuleForHostname: boolean;
+    /**
+     * True when the hostname isn't an exact rule but is covered by a
+     * wildcard `*.<parent>` rule (e.g. `test.d-osc.com` via `*.d-osc.com`).
+     * Implies `hasRuleForHostname === true`. Surfaced so the UI can show
+     * "routed via wildcard" instead of implying a per-host rule exists.
+     */
+    coveredByWildcard?: boolean;
     /** All Public Hostname rules currently on the tunnel. */
     rules: Array<{ hostname?: string; service: string }>;
     /** Non-fatal CF API error (e.g. token revoked) — surface to user. */

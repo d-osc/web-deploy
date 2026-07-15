@@ -132,11 +132,11 @@ export const projects = [
     "customDomains": [
       {
         "hostname": "devos.idevcoder.com",
-        "status": "active",
+        "status": "pending",
         "addedAt": "2026-07-09T11:44:58.040Z",
-        "verifiedAt": "2026-07-09T11:45:03.899Z"
+        "verifiedAt": "2026-07-09T11:45:03.899Z",
+        "lastError": "Bound Cloudflare account removed — pick an account in project settings and re-verify."
       }
-    ],
-    "cloudflareAccountId": "570e1727-c8ea-4439-8b72-413d97d616cb"
+    ]
   }
 ];

@@ -63,6 +63,8 @@ import { listProjects, saveProjects } from '../db/projects.ts';
 import { encrypt, decrypt } from '../crypto/aes.ts';
 import {
   cfApiCall,
+  ensureTunnelHostnameRule,
+  removeTunnelHostnameRule,
   resolveAccountIdFromToken,
   type UserCloudflareCreds,
 } from './tunnel.ts';
@@ -93,6 +95,43 @@ function secretName(userId: string, accountId: string): string {
 
 function tunnelName(userId: string, accountId: string): string {
   return `web-deploy-${idShort(userId)}-${idShort(accountId)}`;
+}
+
+// Lowercase FQDN shape — at least two dot-separated labels, each 1-63 chars,
+// alphanumeric + hyphens (no leading/trailing hyphen). Same character rules
+// as `validateHostname` in custom-domains.ts but stripped of the platform-
+// zone exclusion (not relevant when picking a wildcard base for a tunnel).
+const BASE_DOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/**
+ * Validate + normalize a base domain for the wildcard ingress rule. Returns
+ * the trimmed+lowercased domain. Throws on malformed input — caught by the
+ * route handler and surfaced as 400 to the user.
+ *
+ * Rejects the `*.` prefix if the user typed it (we prepend it ourselves).
+ * Rejects single-label hostnames (e.g. "localhost") — needs at least one
+ * dot to be a real base domain.
+ */
+function validateBaseDomain(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    throw new Error('domain must be a string.');
+  }
+  let d = raw.trim().toLowerCase();
+  if (!d) {
+    throw new Error('domain is required (a wildcard ingress rule *.<domain> will be created on the tunnel).');
+  }
+  if (d.startsWith('*.')) {
+    d = d.slice(2);
+  }
+  if (d.length > 253) {
+    throw new Error('domain too long (max 253 chars).');
+  }
+  if (!BASE_DOMAIN_RE.test(d)) {
+    throw new Error(
+      'domain must be a lowercase DNS name with at least one dot (e.g. myapp.com).'
+    );
+  }
+  return d;
 }
 
 /**
@@ -517,6 +556,7 @@ function accountToSummary(account: CloudflareAccount): CloudflareAccountSummary 
     label: account.label,
     accountId: account.accountId,
     tunnelId: account.tunnelId,
+    domain: account.domain ?? '',
     cnameTarget: `${account.tunnelId}.cfargotunnel.com`,
   };
 }
@@ -526,8 +566,14 @@ function accountToSummary(account: CloudflareAccount): CloudflareAccountSummary 
 /**
  * Add a CF account to a user's list. Validates the token, resolves account
  * ID, then either creates a new tunnel OR adopts an existing one (when
- * `existingTunnel` is provided), spawns a cloudflared Deployment, persists
- * encrypted creds on the User record. Returns the new account's id + summary.
+ * `existingTunnel` is provided), adds a wildcard ingress rule `*.<domain>`
+ * on the tunnel, spawns a cloudflared Deployment, persists encrypted creds
+ * on the User record. Returns the new account's id + summary.
+ *
+ * `domain` (required): base domain used to build the wildcard ingress
+ * hostname (`*.<domain>`). Must be a non-empty lowercase FQDN. The rule
+ * points at ingress-nginx so any `<sub>.<domain>` request the tunnel
+ * receives is routed into the cluster.
  *
  * Dedup: if the user already has an account with the same CF `accountId`,
  * throws "Account {accountId} already added as '{label}' — remove it first."
@@ -549,6 +595,7 @@ export async function addCloudflareAccount(
   userId: string,
   apiToken: string,
   label: string,
+  domain: string,
   existingTunnel?: { tunnelId: string; tunnelSecret: string }
 ): Promise<CloudflareAccountSummary> {
   // 1. Validate inputs before any side-effects.
@@ -557,6 +604,7 @@ export async function addCloudflareAccount(
   }
   apiToken = apiToken.trim();
   const trimmedLabel = (label ?? '').trim() || `Account ${Date.now()}`;
+  const trimmedDomain = validateBaseDomain(domain);
 
   // When existingTunnel is provided, both fields must be present and shaped
   // sanely. Tunnel secret is 64 hex chars (32 bytes) — CF's own format.
@@ -640,6 +688,37 @@ export async function addCloudflareAccount(
     throw new Error(`Failed to start cloudflared connector: ${(err as Error).message.slice(0, 200)}`);
   }
 
+  // 6.5. Add the wildcard Public Hostname ingress rule (`*.<domain>`) on
+  // the tunnel, pointing at ingress-nginx. The rule lives in CF's control
+  // plane and is what makes `<sub>.<domain>` requests route into our
+  // cluster via this tunnel. (DNS record for `*.<domain>` →
+  // `<tunnelId>.cfargotunnel.com` must exist separately for traffic to
+  // actually arrive — out of scope here.)
+  //
+  // Rollback mirrors the Deployment branch: delete any tunnel we created
+  // (deleting the tunnel also drops its config — ingress rules included),
+  // remove the Deployment, but leave an adopted tunnel intact. If the rule
+  // can't be set on an adopted tunnel, the user can fix it from CF's
+  // dashboard without us having touched their tunnel.
+  const wildcardHostname = `*.${trimmedDomain}`;
+  try {
+    await ensureTunnelHostnameRule(apiToken, accountId, tunnelId, wildcardHostname);
+  } catch (err) {
+    console.error(
+      `[cloudflare/user-cf] failed to add wildcard ingress rule ${wildcardHostname}, rolling back:`,
+      err
+    );
+    await removeDeployment(userId, userAccountId).catch((e) =>
+      console.error('[cloudflare/user-cf] cleanup Deployment failed:', e)
+    );
+    if (createdTunnelOurselves) {
+      await deleteTunnel(apiToken, accountId, tunnelId);
+    }
+    throw new Error(
+      `Failed to add wildcard ingress rule ${wildcardHostname}: ${(err as Error).message.slice(0, 200)}`
+    );
+  }
+
   // 7. Build the account record + persist. No default-flag bookkeeping —
   // the platform default is sourced from .env, not per-user state.
   const now = new Date().toISOString();
@@ -650,13 +729,14 @@ export async function addCloudflareAccount(
     accountId,
     tunnelId,
     tunnelSecret: encrypt(tunnelSecret),
+    domain: trimmedDomain,
     connectedAt: now,
   };
   const nextAccounts = [...(user.cloudflareAccounts ?? []), newAccount];
   await patchUser(userId, { cloudflareAccounts: nextAccounts });
 
   console.log(
-    `[cloudflare/user-cf] user ${userId.slice(0, 8)} added CF account ${accountId.slice(0, 8)} (label '${trimmedLabel}', tunnel ${tunnelId.slice(0, 8)}, ${existingTunnel ? 'adopted' : 'created'})`
+    `[cloudflare/user-cf] user ${userId.slice(0, 8)} added CF account ${accountId.slice(0, 8)} (label '${trimmedLabel}', tunnel ${tunnelId.slice(0, 8)}, ${existingTunnel ? 'adopted' : 'created'}, wildcard ${wildcardHostname})`
   );
   return accountToSummary(newAccount);
 }
@@ -667,9 +747,11 @@ export async function addCloudflareAccount(
  *      → flip `cloudflareAccountId = undefined` (fall back to platform
  *      default at runtime) + flip all their custom domains to pending with
  *      a "Bound CF account removed" message.
- *   2. Delete the CF tunnel (best-effort).
- *   3. Delete the cloudflared Deployment + Secret (idempotent).
- *   4. Filter the account out of `user.cloudflareAccounts`.
+ *   2. Remove the wildcard ingress rule `*.<domain>` from the tunnel
+ *      (best-effort; only when `domain` was set on the account).
+ *   3. Delete the CF tunnel (best-effort).
+ *   4. Delete the cloudflared Deployment + Secret (idempotent).
+ *   5. Filter the account out of `user.cloudflareAccounts`.
  *
  * Idempotent: no-op if the account id isn't in the user's list.
  */
@@ -682,8 +764,26 @@ export async function removeCloudflareAccount(userId: string, accountId: string)
   // 1. Cascade: flip bound projects to undefined + their domains to pending.
   await flipBoundProjectsToPending(userId, accountId);
 
-  // 2-3. Tunnel + Deployment teardown. Best-effort on tunnel (logs + continues);
-  //      Deployment removal is idempotent.
+  // 2-4. Tunnel + Deployment teardown. Best-effort on each (logs + continues):
+  //      wildcard rule first (symmetric with Add/Edit), then tunnel deletion
+  //      (drops any remaining config), then the k8s Deployment + Secret.
+  //      Ordering matters only when deleteTunnel fails — removing the
+  //      wildcard first guarantees the rule is gone even if the tunnel
+  //      itself can't be deleted.
+  if (existing.domain) {
+    const wildcardHostname = `*.${existing.domain}`;
+    await removeTunnelHostnameRule(
+      decrypt(existing.apiToken),
+      existing.accountId,
+      existing.tunnelId,
+      wildcardHostname
+    ).catch((err) =>
+      console.error(
+        `[cloudflare/user-cf] failed to remove wildcard ingress rule ${wildcardHostname} for user ${userId.slice(0, 8)} account ${accountId.slice(0, 8)} (continuing):`,
+        err
+      )
+    );
+  }
   await deleteTunnel(
     decrypt(existing.apiToken),
     existing.accountId,
@@ -693,12 +793,12 @@ export async function removeCloudflareAccount(userId: string, accountId: string)
     console.error(`[cloudflare/user-cf] removeDeployment for user ${userId.slice(0, 8)} account ${accountId.slice(0, 8)}:`, err)
   );
 
-  // 4. Filter account out.
+  // 5. Filter account out.
   const remaining = (user.cloudflareAccounts ?? []).filter((a) => a.id !== accountId);
   await patchUser(userId, { cloudflareAccounts: remaining });
 
   console.log(
-    `[cloudflare/user-cf] user ${userId.slice(0, 8)} removed CF account ${existing.accountId.slice(0, 8)} (label '${existing.label}')`
+    `[cloudflare/user-cf] user ${userId.slice(0, 8)} removed CF account ${existing.accountId.slice(0, 8)} (label '${existing.label}'${existing.domain ? `, wildcard *.${existing.domain}` : ''})`
   );
 }
 
@@ -729,6 +829,14 @@ export async function removeCloudflareAccount(userId: string, accountId: string)
  *     Regenerates TUNNEL_TOKEN + replaces Secret + restarts Deployment,
  *     same as tunnelId.
  *
+ *   - `domain`: base domain for the wildcard ingress rule. Empty/whitespace
+ *     in the patch means "leave unchanged" (lets the user edit other fields
+ *     without retyping the domain). When present and different from the
+ *     stored value, the old `*.<oldDomain>` rule is removed from the
+ *     previous tunnel and `*.<newDomain>` is added to the (possibly new)
+ *     tunnel. CF API failures throw — surface to the user so they can
+ *     retry instead of silently leaving stale rules.
+ *
  * If BOTH tunnelId and tunnelSecret are provided, they're applied as a
  * unit (new tunnel + new secret). If only one is provided, the other
  * retains its current value but TUNNEL_TOKEN is still regenerated from
@@ -737,7 +845,13 @@ export async function removeCloudflareAccount(userId: string, accountId: string)
 export async function updateCloudflareAccount(
   userId: string,
   accountUuid: string,
-  patch: { label?: string; apiToken?: string; tunnelId?: string; tunnelSecret?: string }
+  patch: {
+    label?: string;
+    apiToken?: string;
+    tunnelId?: string;
+    tunnelSecret?: string;
+    domain?: string;
+  }
 ): Promise<CloudflareAccountSummary> {
   const user = await getUser(userId);
   if (!user) throw new Error('User not found.');
@@ -804,6 +918,47 @@ export async function updateCloudflareAccount(
     tunnelConfigChanged = true;
   }
 
+  // ─── Domain (swap wildcard ingress rule on CF when it changes) ───────
+  // Empty/whitespace patch value = "leave unchanged" so the user can edit
+  // other fields without retyping the domain. Non-empty value is validated
+  // + normalized to lowercase. When the effective value differs from the
+  // stored domain, we remove the old `*.<oldDomain>` rule from the prior
+  // tunnel and add `*.<newDomain>` on the (possibly new) tunnel.
+  //
+  // CF API failures throw — the user explicitly asked to change the domain
+  // so we surface the error rather than silently leaving stale rules.
+  let nextDomain = existing.domain;
+  if (patch.domain !== undefined && patch.domain.trim()) {
+    const newDomain = validateBaseDomain(patch.domain);
+    const oldDomain = existing.domain;
+    if (newDomain !== oldDomain) {
+      const tokenForCf = plainApiTokenForSubsequentChecks ?? decrypt(existing.apiToken);
+      // Remove the old wildcard from the OLD tunnel (existing.tunnelId).
+      // Idempotent — no-op if the rule was already gone. Skip only when
+      // there was no prior domain (nothing to remove).
+      if (oldDomain) {
+        await removeTunnelHostnameRule(
+          tokenForCf,
+          existing.accountId,
+          existing.tunnelId,
+          `*.${oldDomain}`
+        );
+      }
+      // Add the new wildcard on the NEW tunnel (nextTunnelId — may equal
+      // existing.tunnelId when only the domain is changing).
+      await ensureTunnelHostnameRule(
+        tokenForCf,
+        existing.accountId,
+        nextTunnelId,
+        `*.${newDomain}`
+      );
+      nextDomain = newDomain;
+      console.log(
+        `[cloudflare/user-cf] user ${userId.slice(0, 8)} account ${accountUuid.slice(0, 8)}: swapped wildcard ingress ${oldDomain ? `*.${oldDomain} → ` : ''}*.${newDomain} on tunnel ${nextTunnelId.slice(0, 8)}`
+      );
+    }
+  }
+
   // ─── Build the updated record ────────────────────────────────────────
   const updatedAccount: CloudflareAccount = {
     ...existing,
@@ -811,6 +966,7 @@ export async function updateCloudflareAccount(
     apiToken: nextApiTokenEnc,
     tunnelId: nextTunnelId,
     tunnelSecret: nextTunnelSecretEnc,
+    domain: nextDomain,
   };
 
   // ─── k8s side-effect: regenerate TUNNEL_TOKEN + restart pod ──────────

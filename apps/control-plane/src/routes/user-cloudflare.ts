@@ -35,18 +35,21 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
   // ─── POST /api/me/cloudflare/accounts ─────────────────────────────────────
   // Body: {
   //   apiToken: string,
+  //   domain: string,            // required — base domain for wildcard ingress
   //   label?: string,
   //   tunnelId?: string,         // optional — adopt an existing tunnel
   //   tunnelSecret?: string      // optional — required alongside tunnelId
   // }
   // Validates token, resolves account ID, then either creates a new tunnel
   // OR adopts the user-supplied tunnel (when both tunnelId + tunnelSecret
-  // are provided). Spawns Deployment, persists encrypted creds. Returns the
-  // new account's summary (with id).
+  // are provided). Adds a wildcard ingress rule `*.<domain>` on the tunnel
+  // pointing at ingress-nginx. Spawns Deployment, persists encrypted creds.
+  // Returns the new account's summary (with id).
   //
-  // Validation: tunnelId and tunnelSecret must BOTH be present or BOTH
-  // absent — half a pair is rejected with 400. Tunnel secret must be 64
-  // hex chars (CF's tunnel-secret format).
+  // Validation: domain is REQUIRED (non-empty string). tunnelId and
+  // tunnelSecret must BOTH be present or BOTH absent — half a pair is
+  // rejected with 400. Tunnel secret must be 64 hex chars (CF's tunnel-
+  // secret format).
   //
   // Dedup: rejects with 400 if the user already has an account for the same
   // CF account ID.
@@ -61,16 +64,22 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
 
     const body = ctx.body as {
       apiToken?: unknown;
+      domain?: unknown;
       label?: unknown;
       tunnelId?: unknown;
       tunnelSecret?: unknown;
     } | undefined;
     const apiToken = body?.apiToken;
+    const domain = body?.domain;
     const label = body?.label;
     const tunnelId = body?.tunnelId;
     const tunnelSecret = body?.tunnelSecret;
     if (typeof apiToken !== 'string' || !apiToken.trim()) {
       badRequest(ctx, 'apiToken is required (paste your scoped Cloudflare API token).');
+      return;
+    }
+    if (typeof domain !== 'string' || !domain.trim()) {
+      badRequest(ctx, 'domain is required (a wildcard ingress rule *.<domain> will be created on the tunnel).');
       return;
     }
     if (label !== undefined && typeof label !== 'string') {
@@ -104,6 +113,7 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
         user.id,
         apiToken,
         typeof label === 'string' ? label : '',
+        domain,
         existingTunnel
       );
 
@@ -116,6 +126,7 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
           accountId: summary.accountId,
           tunnelId: summary.tunnelId,
           label: summary.label,
+          domain,
           adopted: Boolean(existingTunnel),
         },
         ipAddress: clientIp(ctx.req),
@@ -130,7 +141,7 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
   });
 
   // ─── PATCH /api/me/cloudflare/accounts/:id ────────────────────────────────
-  // Body: { label?, apiToken?, tunnelId?, tunnelSecret? }
+  // Body: { label?, apiToken?, tunnelId?, tunnelSecret?, domain? }
   // All fields optional — only those present are applied. Absent fields
   // keep their current value. Sensitive fields (apiToken, tunnelSecret)
   // are sent as plaintext over TLS; server re-encrypts before persist.
@@ -140,10 +151,14 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
   //     existing record (cross-account swap rejected with clear message).
   //   - tunnelId: if changed, must exist under the account (CF lookup).
   //   - tunnelSecret: 64 hex chars (32 bytes — CF's format).
+  //   - domain: lowercase FQDN with at least one dot. Empty/whitespace =
+  //     "leave unchanged"; non-empty + different from stored swaps the
+  //     tunnel's wildcard ingress rule.
   //
   // k8s side-effect: when tunnelId or tunnelSecret changes, the cloudflared
   // pod's Secret is replaced and the Deployment is restarted so the new
-  // TUNNEL_TOKEN is picked up.
+  // TUNNEL_TOKEN is picked up. CF side-effect: when domain changes, the
+  // old `*.<oldDomain>` rule is removed and `*.<newDomain>` is added.
   //
   // PAT-gated to 'write'.
   api.patch('/api/me/cloudflare/accounts/:id', async (ctx: ServerRouteContext) => {
@@ -157,12 +172,14 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
       apiToken?: unknown;
       tunnelId?: unknown;
       tunnelSecret?: unknown;
+      domain?: unknown;
     } | undefined;
     const patch: {
       label?: string;
       apiToken?: string;
       tunnelId?: string;
       tunnelSecret?: string;
+      domain?: string;
     } = {};
 
     if (body?.label !== undefined) {
@@ -193,14 +210,22 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
       }
       patch.tunnelSecret = body.tunnelSecret;
     }
+    if (body?.domain !== undefined) {
+      if (typeof body.domain !== 'string') {
+        badRequest(ctx, 'domain must be a string if provided.');
+        return;
+      }
+      patch.domain = body.domain;
+    }
 
     if (
       patch.label === undefined &&
       patch.apiToken === undefined &&
       patch.tunnelId === undefined &&
-      patch.tunnelSecret === undefined
+      patch.tunnelSecret === undefined &&
+      patch.domain === undefined
     ) {
-      badRequest(ctx, 'Nothing to update — send at least one of { label, apiToken, tunnelId, tunnelSecret }.');
+      badRequest(ctx, 'Nothing to update — send at least one of { label, apiToken, tunnelId, tunnelSecret, domain }.');
       return;
     }
 
@@ -216,11 +241,13 @@ export function registerUserCloudflareRoutes(api: ServerRouter): void {
         metadata: {
           accountId: summary.accountId,
           label: summary.label,
+          domain: summary.domain,
           touched: {
             label: patch.label !== undefined,
             apiToken: patch.apiToken !== undefined,
             tunnelId: patch.tunnelId !== undefined,
             tunnelSecret: patch.tunnelSecret !== undefined,
+            domain: patch.domain !== undefined,
           },
         },
         ipAddress: clientIp(ctx.req),
