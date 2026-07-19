@@ -29,12 +29,13 @@
  * absolute URLs (sitemaps, OG tags). Users set this via the env-var UI.
  */
 import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
-import { installWrapperLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeWrapperLines } from './start-wrapper.ts';
 
 export function nuxtDockerfile(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
     const v = version ?? DEFAULT_ENGINE_VERSION.bun;
-    return `FROM oven/bun:${v}-alpine
+    return `FROM ${engineImage('bun', v)}
 WORKDIR /app
 
 COPY package*.json bun.lock* ./
@@ -49,7 +50,7 @@ COPY . .
 # Build via Nuxt's Nitro engine. Output: .output/server/index.mjs.
 RUN bun run build
 
-${installWrapperLines('apk')}
+${writeWrapperLines()}
 
 ENV NODE_ENV=production
 ENV PORT=4000
@@ -66,16 +67,17 @@ CMD ["/usr/local/bin/start-wrapper.sh", "bun", ".output/server/index.mjs"]
     // Nitro's `deno-server` preset produces a deno-compatible entry under
     // .output/server/index.ts — `deno task start` typically wraps
     // `deno run --allow-net .output/server/index.ts`.
-    return `FROM denoland/deno:${v} AS build
+    const image = engineImage('deno', v);
+    return `FROM ${image} AS build
 WORKDIR /app
 COPY . .
 RUN deno task build
 
-FROM denoland/deno:${v}
+FROM ${image}
 WORKDIR /app
 COPY --from=build /app /app
 
-${installWrapperLines('apt')}
+${writeWrapperLines()}
 
 ENV PORT=4000
 EXPOSE 4000
@@ -87,7 +89,7 @@ CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
 
   // Default: node.
   const v = version ?? DEFAULT_ENGINE_VERSION.node;
-  return `FROM node:${v}-alpine
+  return `FROM ${engineImage('node', v)}
 WORKDIR /app
 
 COPY package*.json ./
@@ -98,7 +100,7 @@ COPY . .
 # Build via Nuxt's Nitro engine. Output: .output/server/index.mjs.
 RUN npm run build
 
-${installWrapperLines('apk')}
+${writeWrapperLines()}
 
 ENV NODE_ENV=production
 ENV PORT=4000

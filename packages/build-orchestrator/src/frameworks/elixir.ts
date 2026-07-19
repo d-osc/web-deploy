@@ -25,10 +25,11 @@
  */
 
 import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
-import { installEntrypointLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeEntrypointLines } from './start-wrapper.ts';
 
 export function elixirDockerfile(version: string = DEFAULT_ENGINE_VERSION.elixir): string {
-  return `FROM elixir:${version}-slim
+  return `FROM ${engineImage('elixir', version)}
 
 WORKDIR /app
 
@@ -39,17 +40,9 @@ WORKDIR /app
 # Node.js is needed for Phoenix asset compilation (esbuild/tailwind).
 # We install the NodeSource repo because the elixir image is Debian-based
 # and ships no Node by default.
-RUN apt-get update && apt-get install -y --no-install-recommends \\
-    build-essential git curl ca-certificates inotify-tools \\
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \\
-    && apt-get install -y --no-install-recommends nodejs \\
-    && rm -rf /var/lib/apt/lists/*
-
 # Install hex+rebar (mix's package manager + the build tool for Erlang
 # deps). The elixir image ships them but we re-fetch in case a slim
 # variant dropped them.
-RUN mix local.hex --force && mix local.rebar --force
-
 ENV MIX_ENV=prod
 
 # Cache deps separately from source. Copy mix.exs/mix.lock first.
@@ -70,7 +63,7 @@ RUN if grep -q ':phoenix' mix.exs 2>/dev/null; then \\
 RUN mix compile
 
 # Port-forwarding wrapper + Procfile-aware entrypoint.
-${installEntrypointLines('apt')}
+${writeEntrypointLines()}
 
 # Phoenix reads PORT env var via config/runtime.exs convention. Plain
 # Plug apps reading PORT also land on 4000. Anything else (hard-coded

@@ -1,5 +1,6 @@
 import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
-import { installWrapperLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeWrapperLines } from './start-wrapper.ts';
 
 /**
  * Universal engine-based Dockerfile. Used when no specific framework is set
@@ -152,7 +153,7 @@ export function autoDockerfile(
 
   if (engine === 'bun') {
     const v = version ?? DEFAULT_ENGINE_VERSION.bun;
-    return `FROM oven/bun:${v}-alpine
+    return `FROM ${engineImage('bun', v)}
 WORKDIR /app
 COPY package*.json bun.lock* ./
 RUN if [ -f bun.lockb ] || [ -f bun.lock ]; then \\
@@ -164,7 +165,7 @@ COPY . .
 ${scriptPatchLines()}
 ${installRunLine('bun')}
 ${buildRunLine('bun')}
-${installWrapperLines('apk')}
+${writeWrapperLines()}
 ENV NODE_ENV=production
 ENV PORT=4000
 ${startCmdLines('bun')}
@@ -176,10 +177,10 @@ ${startCmdLines('bun')}
     // Deno tasks live in deno.json (not package.json), so script overrides
     // don't apply — v1 of this feature is package.json-only. The wrapper
     // still works; the user's `deno task start` is what runs.
-    return `FROM denoland/deno:${v}
+    return `FROM ${engineImage('deno', v)}
 WORKDIR /app
 COPY . .
-${installWrapperLines('apt')}
+${writeWrapperLines()}
 ENV PORT=4000
 EXPOSE 4000
 CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
@@ -187,7 +188,7 @@ CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
   }
   // Default: node.
   const v = version ?? DEFAULT_ENGINE_VERSION.node;
-  return `FROM node:${v}-alpine
+  return `FROM ${engineImage('node', v)}
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --prefer-offline 2>/dev/null || npm install
@@ -195,7 +196,7 @@ COPY . .
 ${scriptPatchLines()}
 ${installRunLine('npm')}
 ${buildRunLine('npm')}
-${installWrapperLines('apk')}
+${writeWrapperLines()}
 ENV NODE_ENV=production
 ENV PORT=4000
 ${startCmdLines('npm')}

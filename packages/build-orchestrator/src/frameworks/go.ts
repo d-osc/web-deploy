@@ -24,11 +24,12 @@
  */
 
 import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
-import { installEntrypointLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeEntrypointLines } from './start-wrapper.ts';
 
 export function goDockerfile(version: string = DEFAULT_ENGINE_VERSION.go): string {
   return `# ─── Build stage ──────────────────────────────────────────────────────
-FROM golang:${version}-alpine AS builder
+FROM ${engineImage('go', version, 'build')} AS builder
 
 WORKDIR /src
 
@@ -49,17 +50,15 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags='-s -w' -o /out/app . \\
     || (echo '[go] could not find main package. Put your main.go at the repo root, or at cmd/<name>/main.go' && exit 1)
 
 # ─── Runtime stage ─────────────────────────────────────────────────────
-FROM alpine:3.19
+FROM ${engineImage('go', version, 'runtime')}
 
 # ca-certificates for HTTPS egress (every Go app needs this — the slim
 # alpine image ships without CA bundle). socat for the port-forwarding
 # wrapper. tzdata so time.Local works correctly across timezones.
-RUN apk add --no-cache ca-certificates socat tzdata
-
 WORKDIR /app
 COPY --from=builder /out/app /app/app
 
-${installEntrypointLines('apk')}
+${writeEntrypointLines()}
 
 ENV PORT=4000
 EXPOSE 4000

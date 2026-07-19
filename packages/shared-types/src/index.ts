@@ -31,7 +31,7 @@ export interface GitInspectionResult {
   /** Default branch from `git ls-remote --symref`. Falls back to 'main'. */
   defaultBranch: string;
   /**
-   * Auto-detected language engine (python/go/ruby/php/java/csharp/elixir) or
+   * Auto-detected engine (python/go/ruby/php/java/csharp/elixir/rust) or
    * one of the JS runtimes (node/bun/deno) — based on which marker file
    * (package.json / requirements.txt / go.mod / etc.) appears at the repo
    * root. Null when no marker matches; callers fall back to 'node'.
@@ -98,7 +98,9 @@ export type Engine =
   | 'php'
   | 'java'
   | 'csharp'
-  | 'elixir';
+  | 'elixir'
+  | 'rust'
+  | 'zig';
 
 /**
  * Curated engine version allowlist. The dashboard's version dropdown renders
@@ -135,6 +137,10 @@ export const ENGINE_VERSIONS: Readonly<Record<Engine, readonly string[]>> = {
   csharp: ['8.0'],
   // 1.16 (older), 1.17 (default).
   elixir: ['1.16', '1.17'],
+  // Rolling stable toolchain, backed by the official rust:1-alpine image.
+  rust: ['stable'],
+  // Latest tagged stable release.
+  zig: ['0.16.0'],
 };
 
 /**
@@ -159,6 +165,8 @@ export const DEFAULT_ENGINE_VERSION: Readonly<Record<Engine, string>> = {
   java: '21',
   csharp: '8.0',
   elixir: '1.17',
+  rust: 'stable',
+  zig: '0.16.0',
 };
 
 /**

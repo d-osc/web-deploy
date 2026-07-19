@@ -114,15 +114,16 @@ echo
 "$HELM_BIN" list -A
 echo
 echo "Next steps:"
-echo "  1. Deploy control-plane:  ./infra/deploy.sh"
-echo "  2. In CF dashboard → tunnel → Public Hostname tab, add:"
+echo "  1. Publish engine images:    ./infra/publish-engine-images.sh"
+echo "  2. Deploy control-plane:     ./infra/deploy.sh"
+echo "  3. In CF dashboard → tunnel → Public Hostname tab, add:"
 echo "       dashboard.<your-domain> → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
 echo "       *.<apps-domain>        → http://ingress-nginx-controller.ingress-nginx.svc.cluster.local:80"
 echo "       (wildcard MUST be last — cloudflared matches top-to-bottom)"
-echo "  3. SSL/TLS mode in CF dashboard → 'Flexible' (CF→origin over HTTP)"
-echo "  4. Update .env on the control-plane:"
+echo "  4. SSL/TLS mode in CF dashboard → 'Flexible' (CF→origin over HTTP)"
+echo "  5. Update .env on the control-plane:"
 echo "       OAUTH_REDIRECT_BASE=https://dashboard.<your-domain>"
 echo "       APPS_BASE_DOMAIN=<apps-domain>"
-echo "  5. Update OAuth callback URLs in GitHub/Google/GitLab/Bitbucket consoles:"
+echo "  6. Update OAuth callback URLs in GitHub/Google/GitLab/Bitbucket consoles:"
 echo "       https://dashboard.<your-domain>/api/auth/oauth/<provider>/callback"
 echo

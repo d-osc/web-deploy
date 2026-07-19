@@ -19,11 +19,12 @@
  */
 
 import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
-import { installEntrypointLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeEntrypointLines } from './start-wrapper.ts';
 
 export function csharpDockerfile(version: string = DEFAULT_ENGINE_VERSION.csharp): string {
   return `# ─── Build stage ──────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:${version} AS builder
+FROM ${engineImage('csharp', version, 'build')} AS builder
 
 WORKDIR /src
 
@@ -59,16 +60,13 @@ RUN RUNTIME_DLL=$(find /out -maxdepth 1 -name '*.dll' ! -name 'System.*' ! -name
     fi
 
 # ─── Runtime stage ─────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/aspnet:${version}
+FROM ${engineImage('csharp', version, 'runtime')}
 
 # socat for port-forwarding wrapper. ca-certificates already in the base.
-RUN apt-get update && apt-get install -y --no-install-recommends socat curl \\
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 COPY --from=builder /out /app
 
-${installEntrypointLines('apt')}
+${writeEntrypointLines()}
 
 # .NET respects ASPNETCORE_URLS — we set it to a port the wrapper detects.
 # Defaults to 8080 (Temurin default), wrapper bridges to 4000.

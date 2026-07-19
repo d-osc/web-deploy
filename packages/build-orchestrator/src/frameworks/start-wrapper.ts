@@ -71,7 +71,6 @@ scan_listeners() {
     [ "$st" = "0A" ] || continue
     hex_port="\${local_addr##*:}"
     dec=\$(printf '%d' "0x\$hex_port" 2>/dev/null) || continue
-    [ "\$dec" = "4000" ] && continue
     PORT="\$dec"
     DEST="\$2"
     return 0
@@ -118,6 +117,15 @@ exit \$EXIT
 export const START_WRAPPER_B64 = Buffer.from(START_WRAPPER_SCRIPT).toString('base64');
 
 /**
+ * Drop the wrapper script into an image that already contains socat. Tier-1
+ * engine images install socat once, so every tier-2 source image only needs
+ * this cheap script layer.
+ */
+export function writeWrapperLines(): string {
+  return `RUN echo '${START_WRAPPER_B64}' | base64 -d > /usr/local/bin/start-wrapper.sh && chmod +x /usr/local/bin/start-wrapper.sh`;
+}
+
+/**
  * Procfile-aware command resolver. Looks for /app/Procfile's `web:` line
  * (Heroku-compatible format). If present, runs that command via the port-
  * detection wrapper. Otherwise exec's argv via the wrapper directly.
@@ -145,6 +153,14 @@ exec /usr/local/bin/start-wrapper.sh "\$@"
 
 export const ENTRYPOINT_B64 = Buffer.from(ENTRYPOINT_SCRIPT).toString('base64');
 
+/** Write both runtime scripts into an engine image that already has socat. */
+export function writeEntrypointLines(): string {
+  return [
+    writeWrapperLines(),
+    `RUN echo '${ENTRYPOINT_B64}' | base64 -d > /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh`,
+  ].join('\n');
+}
+
 /**
  * Dockerfile lines that install socat + drop start-wrapper.sh in place.
  * Used by every Dockerfile (JS + non-JS).
@@ -161,7 +177,7 @@ export function installWrapperLines(apkOrApt: 'apk' | 'apt'): string {
       : `apk add --no-cache socat`;
   return [
     `RUN ${install}`,
-    `RUN echo '${START_WRAPPER_B64}' | base64 -d > /usr/local/bin/start-wrapper.sh && chmod +x /usr/local/bin/start-wrapper.sh`,
+    writeWrapperLines(),
   ].join('\n');
 }
 
@@ -172,7 +188,9 @@ export function installWrapperLines(apkOrApt: 'apk' | 'apt'): string {
  */
 export function installEntrypointLines(apkOrApt: 'apk' | 'apt'): string {
   return [
-    installWrapperLines(apkOrApt),
-    `RUN echo '${ENTRYPOINT_B64}' | base64 -d > /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh`,
+    apkOrApt === 'apt'
+      ? `RUN apt-get update && apt-get install -y --no-install-recommends socat && rm -rf /var/lib/apt/lists/*`
+      : `RUN apk add --no-cache socat`,
+    writeEntrypointLines(),
   ].join('\n');
 }

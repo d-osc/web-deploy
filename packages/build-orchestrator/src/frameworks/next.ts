@@ -1,4 +1,5 @@
 import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
+import { engineImage } from './engine-image.ts';
 
 /**
  * Next.js Dockerfile, parameterized by JS runtime engine + version.
@@ -25,14 +26,15 @@ import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
 export function nextDockerfile(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
     const v = version ?? DEFAULT_ENGINE_VERSION.bun;
-    return `FROM oven/bun:${v}-alpine AS build
+    const image = engineImage('bun', v);
+    return `FROM ${image} AS build
 WORKDIR /app
 COPY package*.json bun.lock* ./
 RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
 
-FROM oven/bun:${v}-alpine
+FROM ${image}
 WORKDIR /app
 COPY --from=build /app /app
 ENV NODE_ENV=production
@@ -46,12 +48,13 @@ CMD ["bun", "run", "start"]
     // Deno relies on the project shipping a deno.json with `build` + `start`
     // tasks. We don't run npm install at all here — Deno resolves npm:
     // specifiers on demand.
-    return `FROM denoland/deno:${v} AS build
+    const image = engineImage('deno', v);
+    return `FROM ${image} AS build
 WORKDIR /app
 COPY . .
 RUN deno task build
 
-FROM denoland/deno:${v}
+FROM ${image}
 WORKDIR /app
 COPY --from=build /app /app
 ENV DENO_DEPLOYMENT_ID=production
@@ -62,7 +65,7 @@ CMD ["deno", "task", "start"]
   }
   // Default: node.
   const v = version ?? DEFAULT_ENGINE_VERSION.node;
-  return `FROM node:${v}-alpine
+  return `FROM ${engineImage('node', v)}
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --prefer-offline 2>/dev/null || npm install

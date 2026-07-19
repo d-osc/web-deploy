@@ -27,12 +27,13 @@
  *            which the user must define.
  */
 import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
-import { installWrapperLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeWrapperLines } from './start-wrapper.ts';
 
 export function sveltekitDockerfile(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
     const v = version ?? DEFAULT_ENGINE_VERSION.bun;
-    return `FROM oven/bun:${v}-alpine
+    return `FROM ${engineImage('bun', v)}
 WORKDIR /app
 
 COPY package*.json bun.lock* ./
@@ -47,7 +48,7 @@ COPY . .
 # Build. adapter-node produces build/index.js + build/client/.
 RUN bun run build
 
-${installWrapperLines('apk')}
+${writeWrapperLines()}
 
 ENV NODE_ENV=production
 ENV PORT=4000
@@ -66,16 +67,17 @@ CMD ["/usr/local/bin/start-wrapper.sh", "bun", "run", "build/index.js"]
     // Requires the project to ship a deno.json with `build` + `start` tasks.
     // SvelteKit doesn't ship an official deno adapter; users who pick deno
     // must configure adapter-auto + a deno-compatible preset themselves.
-    return `FROM denoland/deno:${v} AS build
+    const image = engineImage('deno', v);
+    return `FROM ${image} AS build
 WORKDIR /app
 COPY . .
 RUN deno task build
 
-FROM denoland/deno:${v}
+FROM ${image}
 WORKDIR /app
 COPY --from=build /app /app
 
-${installWrapperLines('apt')}
+${writeWrapperLines()}
 
 ENV PORT=4000
 # ORIGIN must be set per-project via the env-var UI — SvelteKit requires
@@ -90,7 +92,7 @@ CMD ["/usr/local/bin/start-wrapper.sh", "deno", "task", "start"]
 
   // Default: node.
   const v = version ?? DEFAULT_ENGINE_VERSION.node;
-  return `FROM node:${v}-alpine
+  return `FROM ${engineImage('node', v)}
 WORKDIR /app
 
 COPY package*.json ./
@@ -101,7 +103,7 @@ COPY . .
 # Build. adapter-node produces build/index.js + build/client/.
 RUN npm run build
 
-${installWrapperLines('apk')}
+${writeWrapperLines()}
 
 ENV NODE_ENV=production
 ENV PORT=4000

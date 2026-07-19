@@ -486,6 +486,8 @@ export function detectEngine(
   if (hasFile('composer.json')) return 'php';
   if (hasFile('mix.exs')) return 'elixir';
   if (hasFile('go.mod')) return 'go';
+  if (hasFile('Cargo.toml')) return 'rust';
+  if (hasFile('build.zig')) return 'zig';
   if (hasFile('pom.xml') || hasFile('build.gradle') || hasFile('build.gradle.kts')) {
     return 'java';
   }

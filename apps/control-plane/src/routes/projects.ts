@@ -140,7 +140,7 @@ const ALLOWED_FRAMEWORKS = [
  */
 const ALLOWED_ENGINES: Engine[] = [
   'node', 'bun', 'deno',
-  'python', 'go', 'ruby', 'php', 'java', 'csharp', 'elixir',
+  'python', 'go', 'ruby', 'php', 'java', 'csharp', 'elixir', 'rust', 'zig',
 ];
 
 /**

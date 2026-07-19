@@ -35,12 +35,13 @@
  * a specific version to override; factories substitute into the FROM tag.
  */
 import { DEFAULT_ENGINE_VERSION, type Engine } from '@web-deploy/shared-types';
+import { engineImage } from './engine-image.ts';
 
 export function engineBuildStage(engine: Engine = 'node', version?: string): string {
   if (engine === 'bun') {
     const v = version ?? DEFAULT_ENGINE_VERSION.bun;
     return `# ─── Build stage (bun) ───────────────────────────────────────────────
-FROM oven/bun:${v}-alpine AS build
+FROM ${engineImage('bun', v)} AS build
 WORKDIR /app
 
 COPY package*.json bun.lock* ./
@@ -58,7 +59,7 @@ RUN bun run build`;
     // 'latest' is a valid curated entry — passes through verbatim.
     const v = version ?? DEFAULT_ENGINE_VERSION.deno;
     return `# ─── Build stage (deno) ──────────────────────────────────────────────
-FROM denoland/deno:${v} AS build
+FROM ${engineImage('deno', v)} AS build
 WORKDIR /app
 
 COPY . .
@@ -71,7 +72,7 @@ RUN deno task build`;
   // Default: node.
   const v = version ?? DEFAULT_ENGINE_VERSION.node;
   return `# ─── Build stage (node) ──────────────────────────────────────────────
-FROM node:${v}-alpine AS build
+FROM ${engineImage('node', v)} AS build
 WORKDIR /app
 
 COPY package*.json ./

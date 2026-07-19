@@ -26,10 +26,11 @@
  */
 
 import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
-import { installEntrypointLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeEntrypointLines } from './start-wrapper.ts';
 
 export function pythonDockerfile(version: string = DEFAULT_ENGINE_VERSION.python): string {
-  return `FROM python:${version}-slim
+  return `FROM ${engineImage('python', version)}
 
 # Working dir matches the universal convention — kaniko's build context is
 # /workspace, and the build job's init container lifts the strip-prefixed
@@ -41,10 +42,6 @@ WORKDIR /app
 # gcc + python3-dev for source-dist installs that need a C compiler (e.g.
 # psycopg2 source, numpy on edge cases). Keep --no-install-recommends so
 # the image doesn't bloat with optional apt deps.
-RUN apt-get update && apt-get install -y --no-install-recommends \\
-    socat git gcc g++ python3-dev libpq-dev curl ca-certificates \\
-    && rm -rf /var/lib/apt/lists/*
-
 # Python deps. requirements.txt is canonical. Pipfile/pyproject support
 # is a thin layer on top — pip-tools / poetry / pipenv handle their own
 # resolution; for v1 we only consume requirements.txt directly.
@@ -58,12 +55,10 @@ RUN if [ -f requirements.txt ]; then \\
 # Common WSGI/ASGI servers. Install even when not in requirements.txt so
 # the default entrypoint (gunicorn/uvicorn) is available without the user
 # having to remember to add them. No-op if already satisfied.
-RUN pip install --no-cache-dir gunicorn uvicorn[standard] || true
-
 COPY . .
 
 # Port-forwarding wrapper + Procfile-aware entrypoint.
-${installEntrypointLines('apt')}
+${writeEntrypointLines()}
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1

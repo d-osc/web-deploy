@@ -32,7 +32,7 @@ import { ENGINE_VERSIONS, DEFAULT_ENGINE_VERSION, defaultEngineForFramework, typ
  */
 const ENGINES: Engine[] = [
   'node', 'bun', 'deno',
-  'python', 'go', 'ruby', 'php', 'java', 'csharp', 'elixir',
+  'python', 'go', 'ruby', 'php', 'java', 'csharp', 'elixir', 'rust', 'zig',
 ];
 
 /**

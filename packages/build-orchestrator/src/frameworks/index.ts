@@ -11,6 +11,8 @@ import { phpDockerfile } from './php.ts';
 import { javaDockerfile } from './java.ts';
 import { csharpDockerfile } from './csharp.ts';
 import { elixirDockerfile } from './elixir.ts';
+import { rustDockerfile } from './rust.ts';
+import { zigDockerfile } from './zig.ts';
 import { reactDockerfile } from './react.ts';
 import { vueDockerfile } from './vue.ts';
 import { angularDockerfile } from './angular.ts';
@@ -148,6 +150,10 @@ export function getDockerfile(
       return csharpDockerfile(version);
     case 'elixir':
       return elixirDockerfile(version);
+    case 'rust':
+      return rustDockerfile(version);
+    case 'zig':
+      return zigDockerfile(version);
     default:
       // JS engines fall through to the framework registry.
       break;

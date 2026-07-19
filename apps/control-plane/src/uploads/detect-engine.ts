@@ -40,6 +40,8 @@ const MARKERS: ReadonlyArray<{ engine: Engine; test: (filename: string) => boole
   { engine: 'elixir', test: (f) => f === 'mix.exs' },
   // Compiled languages.
   { engine: 'go', test: (f) => f === 'go.mod' },
+  { engine: 'rust', test: (f) => f === 'Cargo.toml' },
+  { engine: 'zig', test: (f) => f === 'build.zig' },
   { engine: 'java', test: (f) => f === 'pom.xml' || f === 'build.gradle' || f === 'build.gradle.kts' },
   { engine: 'csharp', test: (f) => f.endsWith('.csproj') || f.endsWith('.sln') || f.endsWith('.fsproj') },
 ];
@@ -114,4 +116,6 @@ export const SUPPORTED_ENGINES: readonly Engine[] = [
   'java',
   'csharp',
   'elixir',
+  'rust',
+  'zig',
 ];

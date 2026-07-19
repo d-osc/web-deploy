@@ -26,10 +26,11 @@
  */
 
 import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
-import { installEntrypointLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeEntrypointLines } from './start-wrapper.ts';
 
 export function phpDockerfile(version: string = DEFAULT_ENGINE_VERSION.php): string {
-  return `FROM php:${version}-apache
+  return `FROM ${engineImage('php', version)}
 
 # System deps that common PHP frameworks expect to be available:
 #   • libzip-dev, libzip4 — Laravel's ZIP-based helpers
@@ -40,15 +41,6 @@ export function phpDockerfile(version: string = DEFAULT_ENGINE_VERSION.php): str
 #   • socat — for the port-forwarding wrapper
 # Plus the PHP extensions themselves. docker-php-ext-install + docker-php-ext-configure
 # are helpers shipped by the official PHP image that compile + enable extensions.
-RUN apt-get update && apt-get install -y --no-install-recommends \\
-    libzip-dev libpng-dev libicu-dev libpq-dev git unzip socat \\
-    && docker-php-ext-configure intl \\
-    && docker-php-ext-install -j\\$(nproc) zip gd intl pdo pdo_mysql pdo_pgsql opcache bcmath \\
-    && rm -rf /var/lib/apt/lists/*
-
-# Install Composer (official installer). Cached in a separate layer.
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
 WORKDIR /var/www/html
 
 # Composer deps. Honor composer.lock when present.
@@ -96,7 +88,7 @@ RUN if [ -d public ]; then \\
 # Apache already binds port 80. We still install the wrapper so deploy
 # orchestrator's containerPort=4000 expectation holds — wrapper forwards
 # 4000 → 80 (apache-foreground is the entrypoint).
-${installEntrypointLines('apt')}
+${writeEntrypointLines()}
 
 ENV PORT=4000
 EXPOSE 4000

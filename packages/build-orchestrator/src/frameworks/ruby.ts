@@ -21,20 +21,17 @@
  */
 
 import { DEFAULT_ENGINE_VERSION } from '@web-deploy/shared-types';
-import { installEntrypointLines } from './start-wrapper.ts';
+import { engineImage } from './engine-image.ts';
+import { writeEntrypointLines } from './start-wrapper.ts';
 
 export function rubyDockerfile(version: string = DEFAULT_ENGINE_VERSION.ruby): string {
-  return `FROM ruby:${version}-slim
+  return `FROM ${engineImage('ruby', version)}
 
 WORKDIR /app
 
 # System deps: build tools for native gem extensions, libpq-dev for the
 # \`pg\` gem, socat for the port-forwarding wrapper, tzdata for timezone
 # support. Keep --no-install-recommends to avoid bloat.
-RUN apt-get update && apt-get install -y --no-install-recommends \\
-    build-essential git curl ca-certificates libpq-dev socat tzdata \\
-    && rm -rf /var/lib/apt/lists/*
-
 # Bundler deps. Honor lockfile when present (production deploys should be
 # frozen). COPY Gemfile + lock first for layer caching.
 COPY Gemfile Gemfile.lock* ./
@@ -50,9 +47,7 @@ COPY . .
 
 # Common Rack/Rails server if not in Gemfile (lets users skip declaring
 # puma/rack in their Gemfile). No-op if already present.
-RUN gem install --no-document puma rack || true
-
-${installEntrypointLines('apt')}
+${writeEntrypointLines()}
 
 ENV RACK_ENV=production
 ENV RAILS_ENV=production
