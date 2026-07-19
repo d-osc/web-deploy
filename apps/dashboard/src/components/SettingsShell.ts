@@ -7,6 +7,7 @@ import { router } from '../router.ts';
 export type SettingsSectionKey =
   | 'cloudflare'
   | 'tokens'
+  | 'security'
   | 'usage'
   | 'invitations'
   | 'admin';
@@ -33,6 +34,7 @@ export type SettingsSectionKey =
 const SECTIONS: { key: SettingsSectionKey; label: string }[] = [
   { key: 'cloudflare', label: 'Cloudflare' },
   { key: 'tokens', label: 'Access Tokens' },
+  { key: 'security', label: 'Security' },
   { key: 'usage', label: 'Usage' },
   { key: 'invitations', label: 'Invitations' },
   { key: 'admin', label: 'Admin' },

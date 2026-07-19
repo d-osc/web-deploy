@@ -26,7 +26,10 @@ export function registerUserRoutes(api: ServerRouter): void {
     const admin = requireAdmin(ctx);
     if (!admin) return;
     if (!requirePatScope(ctx, 'read')) return;
-    const users = await listUsers();
+    const users = (await listUsers()).map((user) => {
+      const { twoFactorSecret: _secret, twoFactorPendingSecret: _pending, ...safe } = user;
+      return safe;
+    });
     const response: UserListResponse = { users };
     ctx.res.json(response);
   });

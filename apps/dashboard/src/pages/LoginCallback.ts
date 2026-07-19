@@ -1,72 +1,77 @@
-import { div, p } from '@elitjs/el';
-import { createState, reactive } from '@elitjs/state';
+import { button, div, form, input, label, p } from '@elitjs/el';
+import { bindValue, createState, reactive } from '@elitjs/state';
 import type { RouteParams } from '@elitjs/router';
 import { router } from '../router.ts';
 import { setToken, setCurrentUser, clearToken } from '../state/auth.ts';
 import { api, ApiError } from '../api/client.ts';
 
-/**
- * OAuth landing page. The server's /api/auth/oauth/:provider/callback redirects
- * here with `?token=<jwt>` (history-mode URL).
- *
- * NOTE: we read the token/error from `window.location.search` directly rather
- * than from `params` because Elit router's `getCurrentPath` in history mode
- * drops the query string (returns only pathname). The merged `{...pathParams,
- * ...queryParams}` it passes to components therefore never contains query
- * values. Reading from the URL works in both SSR and client renders since
- * window.location is available in the browser, and SSR falls through to the
- * "Finishing sign-in…" branch harmlessly (no token → no-op).
- *
- * Flow: extract token → store → fetch /api/me to populate identity → redirect
- * to /projects. On any failure (missing token, /api/me 401) we clear the token
- * and bounce back to /login.
- */
+/** Complete a normal OAuth callback or its optional TOTP challenge. */
 export function LoginCallbackPage(_params: RouteParams) {
-  // Read URL query params directly. On the server (SSR) window is undefined,
-  // so guard with typeof check — the page renders the loading state until
-  // the client hydrates and the real URL is available.
-  const search =
-    typeof window !== 'undefined' ? window.location.search : '';
-  const urlParams = new URLSearchParams(search);
-  const token = urlParams.get('token') ?? '';
-  const errorCode = urlParams.get('error') ?? '';
+  const search = typeof window !== 'undefined' ? window.location.search : '';
+  const params = new URLSearchParams(search);
+  const token = params.get('token') ?? '';
+  const challenge = params.get('challenge') ?? '';
+  const errorCode = params.get('error') ?? '';
   const error = createState('');
+  const code = createState('');
+  const submitting = createState(false);
+
+  async function acceptToken(value: string): Promise<void> {
+    setToken(value);
+    try {
+      const me = await api.getMe();
+      setCurrentUser(me);
+      router.replace('/projects');
+    } catch (err) {
+      clearToken();
+      error.value = err instanceof ApiError ? err.message : String(err);
+    }
+  }
+
+  async function finishTwoFactor(e: Event): Promise<void> {
+    e.preventDefault();
+    const value = code.value.trim();
+    if (submitting.value || !/^\d{6}$/.test(value)) return;
+    submitting.value = true;
+    error.value = '';
+    try {
+      const result = await api.verifyTwoFactorLogin(challenge, value);
+      await acceptToken(result.token);
+    } catch (err) {
+      clearToken();
+      error.value = err instanceof ApiError ? err.message : String(err);
+    } finally {
+      submitting.value = false;
+    }
+  }
 
   if (errorCode) {
-    // Server-side redirect with an ?error=... flag (state_mismatch,
-    // provider_error, account_deactivated, etc.). Surface it verbatim —
-    // it's already a stable machine code, easier to debug than a generic
-    // "no token" message.
     error.value = `Sign-in failed: ${errorCode}`;
-  } else if (!token) {
+  } else if (token) {
+    void acceptToken(token);
+  } else if (!challenge) {
     error.value = 'No token returned from OAuth provider.';
-  } else {
-    setToken(token);
-    // Eagerly populate identity so the header doesn't flash empty after the
-    // redirect. If this fails, the token is bad — fall through to login.
-    void api
-      .getMe()
-      .then((me) => {
-        setCurrentUser(me);
-        router.replace('/projects');
-      })
-      .catch((err) => {
-        clearToken();
-        error.value = err instanceof ApiError ? err.message : String(err);
-        // Brief delay so the user sees the error before we navigate away.
-        setTimeout(() => router.replace('/login'), 2000);
-      });
   }
 
   return div(
     { className: 'auth' },
     div(
       { className: 'auth__card' },
-      reactive(error, (e) =>
-        e
-          ? [p({ className: 'form__error' }, e)]
-          : [p({ className: 'auth__loading' }, 'Finishing sign-in…')]
-      )
-    )
+      challenge
+        ? form(
+            { className: 'form', onsubmit: (e: Event) => void finishTwoFactor(e) },
+            p({ className: 'auth__loading' }, 'Two-factor authentication'),
+            p({ className: 'muted' }, 'Enter the six-digit code from your authenticator app.'),
+            label({ className: 'form__label' }, 'Authentication code'),
+            input({ className: 'form__input', inputMode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, autofocus: true, placeholder: '123456', ...bindValue(code) }),
+            reactive(error, (value) => value ? p({ className: 'form__error' }, value) : null),
+            reactive(submitting, (busy) => button({ className: 'btn btn--primary', type: 'submit', disabled: busy }, busy ? 'Verifying…' : 'Verify and sign in')),
+          )
+        : reactive(error, (value) =>
+            value
+              ? p({ className: 'form__error' }, value)
+              : p({ className: 'auth__loading' }, 'Finishing sign-in…')
+          ),
+    ),
   );
 }

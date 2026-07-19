@@ -45,6 +45,7 @@ function toCurrentUser(user: User): CurrentUserResponse {
     avatarUrl: user.avatarUrl,
     oauthProvider: user.oauthProvider,
     isAdmin: user.isAdmin,
+    twoFactorEnabled: Boolean(user.twoFactorSecret && user.twoFactorEnabledAt),
   };
 }
 

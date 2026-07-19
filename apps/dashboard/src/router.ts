@@ -22,6 +22,7 @@ import { SettingsPage as ProjectSettingsPage } from './pages/project/Settings.ts
 import { SettingsShell, type SettingsSectionKey } from './components/SettingsShell.ts';
 import { SettingsCloudflarePage } from './pages/settings/Cloudflare.ts';
 import { SettingsTokensPage } from './pages/settings/Tokens.ts';
+import { SettingsSecurityPage } from './pages/settings/Security.ts';
 import { SettingsUsagePage } from './pages/settings/Usage.ts';
 import { SettingsInvitationsPage } from './pages/settings/Invitations.ts';
 import { SettingsClaimAdminPage } from './pages/settings/ClaimAdmin.ts';
@@ -208,6 +209,11 @@ const routes: Route[] = [
   {
     path: '/settings/tokens',
     component: () => settingsTab('tokens', SettingsTokensPage()),
+    beforeEnter: requireAuth,
+  },
+  {
+    path: '/settings/security',
+    component: () => settingsTab('security', SettingsSecurityPage()),
     beforeEnter: requireAuth,
   },
   {

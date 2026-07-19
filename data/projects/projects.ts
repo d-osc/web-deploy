@@ -135,7 +135,7 @@ export const projects = [
         "status": "pending",
         "addedAt": "2026-07-09T11:44:58.040Z",
         "verifiedAt": "2026-07-09T11:45:03.899Z",
-        "lastError": "Bound Cloudflare account removed — pick an account in project settings and re-verify."
+        "lastError": "Multi-account CF refactor: project bound to migrated account"
       }
     ]
   }

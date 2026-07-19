@@ -3632,6 +3632,20 @@ export function injectStyles() {
     fontWeight: 500,
   });
   css.addClass('settings-content', { flex: 1, minWidth: 0 });
+  css.addClass('two-factor-qr', {
+    display: 'contents',
+    padding: '12px',
+    margin: '8px 0 16px',
+    borderRadius: 'var(--radius)',
+    border: '1px solid var(--border)',
+    background: '#fff',
+  });
+  css.addClass('two-factor-qr__image', {
+    display: 'block',
+    width: '240px',
+    height: '240px',
+    maxWidth: '100%',
+  });
 
   // ─── New project page: tabs + repo picker ──────────────────────────────
   css.addClass('create-tabs', {

@@ -67,8 +67,9 @@ export async function findOrCreateByOauth(
 ): Promise<User> {
   const existing = await findByOauth(provider, profile.subject);
   if (existing) {
-    // Refresh denormalized profile fields + lastLoginAt on each login.
-    const patch: Partial<User> = { lastLoginAt: new Date().toISOString() };
+    // Refresh denormalized profile fields. lastLoginAt is written only after
+    // the complete login flow (including 2FA) succeeds.
+    const patch: Partial<User> = {};
     if (profile.displayName && profile.displayName !== existing.displayName) {
       patch.displayName = profile.displayName;
     }
@@ -78,7 +79,7 @@ export async function findOrCreateByOauth(
     if (profile.avatarUrl && profile.avatarUrl !== existing.avatarUrl) {
       patch.avatarUrl = profile.avatarUrl;
     }
-    return patchUser(existing.id, patch);
+    return Object.keys(patch).length > 0 ? patchUser(existing.id, patch) : existing;
   }
   return createUser(provider, profile);
 }

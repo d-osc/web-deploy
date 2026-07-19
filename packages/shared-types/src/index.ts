@@ -1182,6 +1182,11 @@ export interface User {
   active: boolean;
   createdAt: string;
   lastLoginAt?: string;
+  /** Encrypted TOTP secret; never returned by an API response. */
+  twoFactorSecret?: string;
+  /** Encrypted secret awaiting first-code confirmation. */
+  twoFactorPendingSecret?: string;
+  twoFactorEnabledAt?: string;
   /**
    * AES-256-GCM blob (see apps/control-plane/src/crypto/aes.ts) of the GitHub
    * access token issued by the "Import from GitHub" OAuth round-trip. Absent
@@ -1649,6 +1654,20 @@ export interface CurrentUserResponse {
   avatarUrl?: string;
   oauthProvider: OAuthProvider;
   isAdmin: boolean;
+  twoFactorEnabled: boolean;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  enabledAt?: string;
+  pending: boolean;
+}
+
+export interface TwoFactorSetupResponse {
+  secret: string;
+  otpauthUri: string;
+  /** Self-contained PNG data URL generated locally by the control plane. */
+  qrCodeDataUrl: string;
 }
 
 /**
@@ -1935,6 +1954,8 @@ export type AuditAction =
   | 'auth.login'
   | 'auth.logout'
   | 'auth.claim_admin'
+  | 'auth.two_factor_enable'
+  | 'auth.two_factor_disable'
   // user admin
   | 'user.promote'
   | 'user.demote'

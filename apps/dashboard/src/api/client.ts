@@ -15,6 +15,8 @@ import type {
   NotificationStatus,
   PublicConfigResponse,
   CurrentUserResponse,
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
   User,
   CloudflareAccountSummary,
   PlatformCloudflareStatus,
@@ -154,6 +156,20 @@ export const api = {
    */
   getMyUsage: () => apiFetch<MyUsageResponse>('/api/me/usage'),
   logout: () => apiFetch<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+  getTwoFactorStatus: () => apiFetch<TwoFactorStatusResponse>('/api/me/two-factor'),
+  setupTwoFactor: () => apiFetch<TwoFactorSetupResponse>('/api/me/two-factor/setup', { method: 'POST' }),
+  enableTwoFactor: (code: string) =>
+    apiFetch<TwoFactorStatusResponse>('/api/me/two-factor/enable', {
+      method: 'POST', body: JSON.stringify({ code }),
+    }),
+  disableTwoFactor: (code: string) =>
+    apiFetch<TwoFactorStatusResponse>('/api/me/two-factor/disable', {
+      method: 'POST', body: JSON.stringify({ code }),
+    }),
+  verifyTwoFactorLogin: (challenge: string, code: string) =>
+    apiFetch<{ token: string }>('/api/auth/two-factor/verify', {
+      method: 'POST', body: JSON.stringify({ challenge, code }),
+    }),
   claimAdmin: (claimToken: string) =>
     apiFetch<{ token: string; user: CurrentUserResponse; reassignedProjects: number }>(
       '/api/auth/claim-admin',

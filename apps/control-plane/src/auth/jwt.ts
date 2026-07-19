@@ -7,6 +7,8 @@ export interface JwtPayload {
   exp: number;
   /** OAuth provider used for this login. Absent on legacy `sub='admin'` tokens. */
   provider?: OAuthProvider;
+  /** Absent for normal sessions; challenge tokens can only finish 2FA. */
+  purpose?: 'two_factor';
 }
 
 function b64url(input: Buffer | string): string {
@@ -40,6 +42,24 @@ export function createTokenForUser(
 }
 
 export function verifyToken(token: string, secret: string): JwtPayload | null {
+  const payload = verifySignedToken(token, secret);
+  return payload && !payload.purpose ? payload : null;
+}
+
+export function createTwoFactorChallengeToken(
+  user: Pick<User, 'id' | 'oauthProvider'>,
+  secret: string,
+): string {
+  const now = Math.floor(Date.now() / 1000);
+  return sign({ sub: user.id, iat: now, exp: now + 300, provider: user.oauthProvider, purpose: 'two_factor' }, secret);
+}
+
+export function verifyTwoFactorChallengeToken(token: string, secret: string): JwtPayload | null {
+  const payload = verifySignedToken(token, secret);
+  return payload?.purpose === 'two_factor' ? payload : null;
+}
+
+function verifySignedToken(token: string, secret: string): JwtPayload | null {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sig] = parts as [string, string, string];

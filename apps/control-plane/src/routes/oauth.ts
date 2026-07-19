@@ -2,7 +2,7 @@ import { type ServerRouter, type ServerRouteContext } from '@elitjs/server';
 import { randomBytes } from 'node:crypto';
 import type { ApiError, OAuthProvider } from '@web-deploy/shared-types';
 import { config, enabledOauthProviders } from '../config.ts';
-import { createTokenForUser, verifyToken } from '../auth/jwt.ts';
+import { createTokenForUser, createTwoFactorChallengeToken, verifyToken } from '../auth/jwt.ts';
 import { findOrCreateByOauth, getUser, patchUser } from '../db/users.ts';
 import { requireAuth } from '../auth/authorize.ts';
 import { encrypt, decrypt } from '../crypto/aes.ts';
@@ -91,6 +91,11 @@ function dashboardCallbackUrl(token: string, error?: string): string {
   if (token) params.set('token', token);
   if (error) params.set('error', error);
   return `${base}/login/callback?${params.toString()}`;
+}
+
+function dashboardTwoFactorUrl(challenge: string): string {
+  const base = config.dashboardUrl.replace(/\/$/, '');
+  return `${base}/login/callback?challenge=${encodeURIComponent(challenge)}`;
 }
 
 export function registerOauthRoutes(api: ServerRouter): void {
@@ -530,11 +535,18 @@ export function registerOauthRoutes(api: ServerRouter): void {
         ctx.res.end();
         return;
       }
+      if (user.twoFactorSecret && user.twoFactorEnabledAt) {
+        const challenge = createTwoFactorChallengeToken(user, config.jwtSecret);
+        ctx.res.writeHead(302, { Location: dashboardTwoFactorUrl(challenge) });
+        ctx.res.end();
+        return;
+      }
       const token = createTokenForUser(
         user,
         config.jwtSecret,
         config.jwtExpiresInSec
       );
+      await patchUser(user.id, { lastLoginAt: new Date().toISOString() });
       void appendEvent({
         actorUserId: user.id,
         actorUsername: user.username,

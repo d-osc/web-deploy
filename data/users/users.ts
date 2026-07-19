@@ -10,7 +10,7 @@ export const users = [
     "isAdmin": false,
     "active": true,
     "createdAt": "2026-07-01T14:32:17.395Z",
-    "lastLoginAt": "2026-07-09T16:45:45.212Z",
+    "lastLoginAt": "2026-07-19T15:21:20.601Z",
     "githubRepoAccessToken": "Tu/vdSXCFVwIp+tu:GdPHmk44/wFvGw0zY178k3TApQG0BIV/9xr/OkRfcUi0yGCT1K4aZg==:X2QkuFir0vbW15lwflItvg==",
     "githubRepoTokenUpdatedAt": "2026-07-05T16:38:15.166Z",
     "gitlabRepoAccessToken": "fNbsC2j9r/uOiy7o:e98vBMSZORqyUd1fHY2MXGEvS81K+V49/iin3Wom6Uhk9Stz9vlduBkb+gqT17rMvw2IIeXe2nZj9EW4FrwpjQ==:QSz2Ld/3hW9o6Taj8VCZtQ==",
@@ -22,7 +22,8 @@ export const users = [
       "actualMemoryMi": 0,
       "actualMetricsAt": "2026-07-15T13:19:56.804Z",
       "actualCpuM": 0
-    }
+    },
+    "twoFactorPendingSecret": "KDQCHivIZHG7H99B:+D+9X8FLEx4RYewYnhdyowW+hvNUfAZHWhqp8K9O0oo=:MpIp/u/aU4z9Ji1w/AmuJA=="
   },
   {
     "id": "7585b7e1-80a6-40a2-9722-ddfadd2f15fd",

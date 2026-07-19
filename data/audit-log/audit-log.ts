@@ -6087,5 +6087,16 @@ export const events = [
     "action": "user.cloudflare.account.remove",
     "targetResourceId": "570e1727-c8ea-4439-8b72-413d97d616cb",
     "ipAddress": "127.0.0.1"
+  },
+  {
+    "id": "d5f9baa1-96d2-426e-9dd8-d2e6aeb3b80b",
+    "timestamp": "2026-07-19T15:21:20.602Z",
+    "actorUserId": "9d33fb31-b331-43c7-944c-a290bc57088f",
+    "actorUsername": "n-devs",
+    "action": "auth.login",
+    "metadata": {
+      "provider": "github"
+    },
+    "ipAddress": "127.0.0.1"
   }
 ];
