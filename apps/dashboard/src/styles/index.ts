@@ -4121,6 +4121,109 @@ export function injectStyles() {
     marginTop: '16px',
   });
 
+  // ─── App shell: pin the global footer to the viewport bottom ────────────
+  // .app wraps Header + main + Footer (see main.ts). min-height:100vh +
+  // column flex let .app__main grow so the footer rests at the bottom on
+  // short pages (login, legal) instead of floating mid-screen.
+  css.addClass('app', {
+    minHeight: '100vh',
+    display: 'flex',
+    flexDirection: 'column',
+  });
+  css.addClass('app__main', {
+    flex: '1 1 auto',
+  });
+
+  // ─── Global footer (Terms | Privacy) ───────────────────────────────────
+  css.addClass('footer', {
+    borderTop: '1px solid var(--border-subtle)',
+    padding: '20px 24px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    flexWrap: 'wrap',
+    color: 'var(--text-subtle)',
+    fontSize: '13px',
+    fontFamily: 'var(--font-sans)',
+    background: 'var(--bg)',
+  });
+  css.addClass('footer__brand', {
+    color: 'var(--text-subtle)',
+  });
+  css.addClass('footer__nav', {
+    marginLeft: 'auto',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+  });
+  css.addClass('footer__link', {
+    color: 'var(--text-muted)',
+    textDecoration: 'none',
+    transition: 'color var(--transition)',
+  });
+  css.addPseudoClass('hover', { color: 'var(--text)' }, '.footer__link');
+  css.addPseudoClass('focus', { outline: 'none', boxShadow: 'var(--ring)' }, '.footer__link');
+  css.addClass('footer__sep', {
+    color: 'var(--border-strong)',
+    userSelect: 'none',
+  });
+  // Invisible flex spacer — lets the nav keep right alignment when the brand
+  // wraps onto its own line on very narrow viewports.
+  css.addClass('footer__spacer', { display: 'none' });
+  css.mediaScreen('(max-width: 520px)', {
+    '.footer__nav': { marginLeft: '0', width: '100%', marginTop: '4px' },
+    '.footer__spacer': { display: 'none' },
+  });
+
+  // ─── Legal pages (Terms / Privacy) — readable column layout ─────────────
+  css.addClass('legal', {
+    maxWidth: '760px',
+    margin: '0 auto',
+    padding: '48px 24px 64px',
+    fontFamily: 'var(--font-sans)',
+    color: 'var(--text-muted)',
+  });
+  css.addClass('legal__head', {
+    marginBottom: '32px',
+  });
+  css.addClass('legal__title', {
+    fontSize: '28px',
+    fontWeight: '600',
+    color: 'var(--text)',
+    margin: '0 0 6px',
+    letterSpacing: '-0.01em',
+  });
+  css.addClass('legal__updated', {
+    fontSize: '13px',
+    color: 'var(--text-subtle)',
+    margin: '0',
+  });
+  css.addClass('legal__intro', {
+    fontSize: '15px',
+    lineHeight: '1.65',
+    color: 'var(--text-muted)',
+    margin: '0 0 12px',
+  });
+  css.addClass('legal__h', {
+    fontSize: '17px',
+    fontWeight: '600',
+    color: 'var(--text)',
+    margin: '28px 0 10px',
+  });
+  // Paragraphs + list items inside legal sections share the same body style.
+  css.addTag('.legal p, .legal ul', {
+    fontSize: '14px',
+    lineHeight: '1.65',
+    color: 'var(--text-muted)',
+    margin: '0 0 10px',
+  });
+  css.addTag('.legal ul', {
+    paddingLeft: '20px',
+  });
+  css.addTag('.legal li', {
+    margin: '0 0 6px',
+  });
+
   // Pass STYLE_TAG_ID so the <style> element gets the id we check for at the
   // top of this function. Without it, the idempotent removal can't find the
   // prior tag and a second injectStyles() call would append a new <style>

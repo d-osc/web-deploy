@@ -4,13 +4,12 @@
 // (the substring "cli") and replaces the file with an empty export — breaks
 // the dashboard build. Fix: scope the regex to basename-only matches.
 //
-// Files patched (elit ships the same code in 5 dist bundles):
-//   node_modules/elit/dist/cli.cjs       ← what `npx elit` runs
-//   node_modules/elit/dist/cli.mjs
-//   node_modules/elit/dist/cli.js
-//   node_modules/elit/dist/build.cjs
-//   node_modules/elit/dist/build.mjs
-//   node_modules/elit/dist/build.js
+// Files patched (the buggy onLoad lives wherever elit ships its build plugin):
+//   elit <4.0.3  → node_modules/elit/dist/{cli,build}.{cjs,mjs,js}  (6 files)
+//   elit >=4.0.3 → node_modules/@elitjs/build/dist/index.{cjs,mjs}  (2 files;
+//                  the CLI folded into @elitjs/cli, the build plugin into
+//                  @elitjs/build). Both layouts are listed so the patch works
+//                  across the version bump either way.
 //
 // Idempotent — safe to run multiple times. Run via `npm install` (postinstall)
 // so patches survive reinstalls.
@@ -22,12 +21,16 @@ const OLD = 'filter: /server|config|cli/';
 const NEW = 'filter: /(?:^|\\/)(?:server|config|cli)\\.[mc]?[tj]s$/';
 
 const files = [
+  // elit <4.0.3 layout:
   'node_modules/elit/dist/cli.cjs',
   'node_modules/elit/dist/cli.mjs',
   'node_modules/elit/dist/cli.js',
   'node_modules/elit/dist/build.cjs',
   'node_modules/elit/dist/build.mjs',
   'node_modules/elit/dist/build.js',
+  // elit >=4.0.3 layout:
+  'node_modules/@elitjs/build/dist/index.cjs',
+  'node_modules/@elitjs/build/dist/index.mjs',
 ];
 
 let patched = 0;

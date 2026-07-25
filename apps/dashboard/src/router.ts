@@ -3,6 +3,8 @@ import type { VNode } from '@elitjs/core';
 import { HomePage } from './pages/Home.ts';
 import { LoginPage } from './pages/Login.ts';
 import { LoginCallbackPage } from './pages/LoginCallback.ts';
+import { TermsPage } from './pages/Terms.ts';
+import { PrivacyPage } from './pages/Privacy.ts';
 import { ProjectsPage } from './pages/Projects.ts';
 import { ProjectCreatePage } from './pages/ProjectCreate.ts';
 import { DeploymentLogsPage } from './pages/DeploymentLogs.ts';
@@ -73,6 +75,10 @@ const routes: Route[] = [
   { path: '/login', component: () => LoginPage(), beforeEnter: redirectIfAuthed },
   // OAuth callback lands here with ?token=<jwt>; must NOT be gated by requireAuth.
   { path: '/login/callback', component: (params: RouteParams) => LoginCallbackPage(params) },
+  // Public legal pages — linked from the global footer. No auth gate so they
+  // are reachable from the home / login pages too.
+  { path: '/terms', component: () => TermsPage() },
+  { path: '/privacy', component: () => PrivacyPage() },
   { path: '/projects', component: () => ProjectsPage(), beforeEnter: requireAuth },
   { path: '/projects/new', component: () => ProjectCreatePage(), beforeEnter: requireAuth },
   // Project tabs. Default landing is Overview (bare /projects/:id); the other

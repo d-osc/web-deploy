@@ -3,6 +3,7 @@ import { render } from '@elitjs/dom';
 import { reactive } from '@elitjs/state';
 import { injectStyles } from './styles/index.ts';
 import { Header } from './components/Header.ts';
+import { Footer } from './components/Footer.ts';
 import { router, RouterView } from './router.ts';
 import { authState, setCurrentUser } from './state/auth.ts';
 import { themeState, applyTheme, followOsTheme, hasExplicitChoice } from './state/theme.ts';
@@ -43,11 +44,13 @@ if (authState.token.value) {
 
 function App() {
   return div(
+    { className: 'app' },
     Header(),
     main(
       { className: 'app__main' },
       reactive(router.currentRoute, () => RouterView())
-    )
+    ),
+    Footer()
   );
 }
 

@@ -13,11 +13,11 @@
     "build-preview": "elit build-preview",
     "preview": "elit preview",
     "typecheck": "tsc --noEmit",
-    "postinstall": "node scripts/patch-elit-build.mjs"
+    "postinstall": "node scripts/patch-elit-build.mjs && node scripts/patch-elit-hmr.mjs"
   },
   "devDependencies": {
-    "@elitjs/build": "^4.0.1",
-    "@elitjs/cli": "^4.0.1",
+    "@elitjs/build": "^4.0.3",
+    "@elitjs/cli": "^4.0.3",
     "@types/node": "^20.19.43",
     "source-map": "^0.7.6",
     "typescript": "^5.6.0"
@@ -26,15 +26,15 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@elitjs/config": "^4.0.1",
-    "@elitjs/core": "^4.0.1",
-    "@elitjs/database": "^4.0.1",
-    "@elitjs/devtools": "^4.0.1",
-    "@elitjs/dom": "^4.0.1",
-    "@elitjs/el": "^4.0.1",
-    "@elitjs/router": "^4.0.1",
-    "@elitjs/server": "^4.0.1",
-    "@elitjs/state": "^4.0.1",
-    "@elitjs/style": "^4.0.1"
+    "@elitjs/config": "^4.0.3",
+    "@elitjs/core": "^4.0.3",
+    "@elitjs/database": "^4.0.3",
+    "@elitjs/devtools": "^4.0.3",
+    "@elitjs/dom": "^4.0.3",
+    "@elitjs/el": "^4.0.3",
+    "@elitjs/router": "^4.0.3",
+    "@elitjs/server": "^4.0.3",
+    "@elitjs/state": "^4.0.3",
+    "@elitjs/style": "^4.0.3"
   }
 }

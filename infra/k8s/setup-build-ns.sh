@@ -33,7 +33,7 @@ echo "==> Creating Harbor project '${HARBOR_PROJECT}' (idempotent)"
 # type in a browser. CF's edge cert is universally trusted, so no -k needed
 # in theory; we keep -k as a defensive measure in case someone overrides
 # HARBOR_API_HOST back to a self-signed URL.
-HARBOR_API_HOST="${HARBOR_API_HOST:-harbor.d-osc.com}"
+HARBOR_API_HOST="${HARBOR_API_HOST:-harbor.ndkit.com}"
 curl -sk -u "${HARBOR_USER}:${HARBOR_PASS}" \
   -X POST "https://${HARBOR_API_HOST}/api/v2.0/projects" \
   -H "Content-Type: application/json" \

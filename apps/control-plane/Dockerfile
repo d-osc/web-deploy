@@ -33,10 +33,18 @@
 # Optional:
 #   OAUTH_*_CLIENT_ID/SECRET      — per-provider OAuth creds
 
-FROM node:20-alpine
+# IMPORTANT: use a glibc base (bookworm-slim), NOT alpine. elit dev compiles the
+# dashboard client (e.g. /src/main.ts) on the fly via the esbuild service, and
+# that service subprocess deadlocks under alpine/musl (stdout pipe stops being
+# drained → awaited build() never resolves → event loop parked on a futex → the
+# whole server stops answering HTTP → blank dashboard + liveness kills). On
+# glibc (Debian) it works fine. Verified: node:20-alpine hangs every page load;
+# node:22-bookworm-slim serves main.ts in ~200ms.
+FROM node:22-bookworm-slim
 
 # git needed by some npm installs (elit/git-related deps).
-RUN apk add --no-cache git
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
@@ -63,7 +71,7 @@ COPY packages/ ./packages/
 # Persistent state directory — PVC mounts here in k8s.
 RUN mkdir -p /app/data
 
-# Run as non-root (node:20-alpine ships user `node` UID 1000). All of /app
+# Run as non-root (node:22-bookworm-slim ships user `node` UID 1000). All of /app
 # must be writable by that user — elit dev writes temp files to /app
 # (.elit-config-*.mjs etc.) and the SQLite DB lives in /app/data.
 RUN chown -R node:node /app
